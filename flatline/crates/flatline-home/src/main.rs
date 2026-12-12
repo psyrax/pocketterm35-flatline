@@ -19,6 +19,7 @@ mod disks;
 mod files;
 mod gamepad;
 mod network;
+mod bluetooth;
 mod log;
 mod services;
 mod settings;
@@ -31,13 +32,15 @@ const TILES: [&str; 6] = ["apps", "network", "display", "desktop", "files", "sys
 const COLUMNS: usize = 3;
 
 const USAGE: &str = "\
-flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--version]
+flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--version]
 
   --mock       use fixed data instead of reading the system
   --self-test  open the screen, run the event loop for a moment, then exit 0
   --snapshot   with --self-test: save what was rendered as a PNG before exiting
   --net-dump   print what the Network screen would show (read-only) and exit;
                put --mock first to use the fixed data
+  --bt-dump    print the Bluetooth adapter and devices; with SECS, search that long first
+               (as the Bluetooth app does: pairable only while searching)
   --version    print the version and the display backends built in
 
 The display backend is chosen with SLINT_BACKEND (winit, linuxkms, linuxkms-software, ...).
@@ -569,7 +572,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         // Apps: launcher and each internal app
         (300, Box::new(move |w, snap| {
             press(w, "1");
-            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 12, "key 1 -> Apps launcher with 12 apps".into())?;
+            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 13, "key 1 -> Apps launcher with 13 apps".into())?;
             shot(w, snap, "apps")?;
             press(w, Key::RightArrow);
             press(w, "a");
@@ -777,6 +780,72 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         (600, Box::new(move |w, snap| {
             ok(w.get_tool_rows().row_count() == 1 && w.get_tool_subtitle().contains("Only smartmontools"), format!("only this program: smartd's unit (subtitle {:?})", w.get_tool_subtitle()))?;
             let _ = snap;
+            // Bluetooth (src/bluetooth.rs) against bt::Mock: the last tile, on a fourth row
+            press(w, "b");
+            press(w, Key::DownArrow);
+            shot(w, snap, "apps-scrolled")?;
+            press(w, "a");
+            ok(w.get_screen() == "bluetooth", "B, Down (the grid scrolls), A -> Bluetooth".into())
+        })),
+        (600, Box::new(move |w, snap| {
+            let first = w.get_tool_rows().row_data(0).map(|r| (r.title.to_string(), r.tone.to_string())).unwrap_or_default();
+            ok(w.get_tool_rows().row_count() == 2 && first == ("Pro Controller".into(), "ok".into()), format!("paired devices only before a search, the connected one green ({first:?})"))?;
+            press(w, "y");
+            let _ = snap;
+            Ok(())
+        })),
+        (1300, Box::new(move |w, snap| {
+            ok(w.get_tool_rows().row_count() == 5 && w.get_tool_subtitle().contains("searching"), format!("the search adds 3 nearby devices (rows {}, subtitle {:?})", w.get_tool_rows().row_count(), w.get_tool_subtitle()))?;
+            shot(w, snap, "bluetooth")?;
+            press(w, Key::DownArrow);
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(w.get_tool_menu().row_count() == 3 && w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "pair"), "an unpaired device: Pair, Details, Cancel".into())?;
+            press(w, "a");
+            Ok(())
+        })),
+        (800, Box::new(move |w, snap| {
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu_title().contains("318 574") && w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "bt-no"), format!("the agent asks to compare the number, No on top (title {:?})", w.get_tool_menu_title()))?;
+            shot(w, snap, "bluetooth-confirm")?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (1200, Box::new(move |w, snap| {
+            ok(w.get_tool_status().contains("Phone paired") && !w.get_tool_status_is_error(), format!("Yes pairs it (status {:?})", w.get_tool_status()))?;
+            let phone = (0..w.get_tool_rows().row_count()).find(|&i| w.get_tool_rows().row_data(i).is_some_and(|r| r.title == "Phone"));
+            ok(phone.is_some_and(|i| w.get_tool_rows().row_data(i).is_some_and(|r| r.tone == "ok")), "the phone is now connected, among the paired".into())?;
+            w.set_tool_current(phone.unwrap_or(0) as i32);
+            press(w, "a");
+            ok(w.get_tool_menu().row_count() == 4, format!("a connected device: Disconnect, Forget, Details, Cancel (got {})", w.get_tool_menu().row_count()))?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "cancel") && w.get_tool_menu_title().contains("Forget"), "Forget asks first, Cancel on top".into())?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            let _ = snap;
+            Ok(())
+        })),
+        (1200, Box::new(move |w, snap| {
+            ok(w.get_tool_status().contains("Phone forgotten"), format!("forgotten (status {:?})", w.get_tool_status()))?;
+            let kb = (0..w.get_tool_rows().row_count()).find(|&i| w.get_tool_rows().row_data(i).is_some_and(|r| r.title == "BT Keyboard"));
+            ok(kb.is_some(), "the keyboard is still listed while searching".into())?;
+            w.set_tool_current(kb.unwrap_or(0) as i32);
+            press(w, "a");
+            press(w, "a");
+            let _ = snap;
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            ok(w.get_tool_mode() == "report" && w.get_tool_report_verdict() == "042 817", format!("a keyboard gets the code to type (verdict {:?})", w.get_tool_report_verdict()))?;
+            shot(w, snap, "bluetooth-passkey")
+        })),
+        (2000, Box::new(move |w, snap| {
+            ok(w.get_tool_mode() == "list" && w.get_tool_status().contains("BT Keyboard paired"), format!("the code goes away once paired (mode {}, status {:?})", w.get_tool_mode(), w.get_tool_status()))?;
+            press(w, "x");
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "cancel"), "X with devices connected asks before turning off".into())?;
+            press(w, "a");
+            let _ = snap;
             press(w, "b");
             press(w, "b");
             ok(w.get_screen() == "home", "B B back to Home".into())?;
@@ -928,6 +997,7 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     updates::wire(&window, backend.clone(), mock);
     services::wire(&window, backend.clone(), mock);
     log::wire(&window, mock);
+    bluetooth::wire(&window, mock);
     let _idle_timer = idle(&window);
     let _volume_timer = volume_overlay(&window);
     let _brightness_timer = brightness_overlay(&window);
@@ -975,6 +1045,41 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     Ok(code)
 }
 
+/// --bt-dump: the Bluetooth app's view without the display (and its agent registered meanwhile).
+fn bt_dump(mock: bool, secs: u64) -> ExitCode {
+    use flatline_core::bt::{self, Bluetooth};
+    let b: Box<dyn Bluetooth> = if mock {
+        Box::new(bt::Mock::default())
+    } else {
+        match bt::bluez::BlueZ::connect() {
+            Ok(b) => Box::new(b),
+            Err(e) => {
+                eprintln!("flatline-home: bluetooth: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+    println!("agent: registered");
+    println!("adapter: {:?}", b.adapter());
+    if secs > 0 {
+        if let Err(e) = b.discover(true) {
+            eprintln!("flatline-home: bluetooth: search: {e}");
+            return ExitCode::FAILURE;
+        }
+        println!("searching {secs} s: {:?}", b.adapter());
+        std::thread::sleep(std::time::Duration::from_secs(secs));
+    }
+    match b.devices() {
+        Ok(d) => d.iter().for_each(|d| println!("device: {d:?}")),
+        Err(e) => println!("devices: error: {e}"),
+    }
+    if secs > 0 {
+        println!("stop: {:?}", b.discover(false));
+        println!("adapter: {:?}", b.adapter());
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let mut mock = false;
     let mut self_test = false;
@@ -1005,6 +1110,10 @@ fn main() -> ExitCode {
                 }
                 println!("ssh: {}", b.ssh_state());
                 return ExitCode::SUCCESS;
+            }
+            "--bt-dump" => {
+                let secs: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                return bt_dump(mock, secs);
             }
             "--self-test" => self_test = true,
             "--version" => {

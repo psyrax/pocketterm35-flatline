@@ -1110,3 +1110,153 @@ msgstr "filtrar"
 
 msgid "1 entry"
 msgstr "1 entrada"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "pair keyboards, mice, gamepads"
+msgstr "emparejar teclados, ratones y controles"
+
+msgid "Starting Bluetooth..."
+msgstr "Iniciando Bluetooth..."
+
+msgid "Searching for 30 s: put the device in pairing mode"
+msgstr "Buscando 30 s: pon el dispositivo en modo de emparejamiento"
+
+msgid "Search finished"
+msgstr "Búsqueda terminada"
+
+msgid "keyboard"
+msgstr "teclado"
+
+msgid "mouse"
+msgstr "ratón"
+
+msgid "gamepad"
+msgstr "control"
+
+msgid "audio"
+msgstr "audio"
+
+msgid "phone"
+msgstr "teléfono"
+
+msgid "computer"
+msgstr "computadora"
+
+msgid "device"
+msgstr "dispositivo"
+
+msgid "paired"
+msgstr "emparejado"
+
+msgid "not paired"
+msgstr "sin emparejar"
+
+msgid "Bluetooth is off"
+msgstr "Bluetooth apagado"
+
+msgid "on · {}"
+msgstr "encendido · {}"
+
+msgid "searching... {} s"
+msgstr "buscando... {} s"
+
+msgid "Same number on {}?"
+msgstr "¿El mismo número en {}?"
+
+msgid "Yes, pair"
+msgstr "Sí, emparejar"
+
+msgid "No"
+msgstr "No"
+
+msgid "Type this on {}"
+msgstr "Teclea esto en {}"
+
+msgid "Type the number on the keyboard you are pairing, then press Enter on it."
+msgstr "Teclea el número en el teclado que estás emparejando y luego oprime Enter en él."
+
+msgid "Turning Bluetooth off..."
+msgstr "Apagando Bluetooth..."
+
+msgid "Turning Bluetooth on..."
+msgstr "Encendiendo Bluetooth..."
+
+msgid "Bluetooth is on"
+msgstr "Bluetooth encendido"
+
+msgid "Turn off"
+msgstr "Apagar"
+
+msgid "Turn off Bluetooth? Connected devices drop."
+msgstr "¿Apagar Bluetooth? Los dispositivos conectados se desconectan."
+
+msgid "Bluetooth is off: X turns it on"
+msgstr "Bluetooth está apagado: X lo enciende"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Paired"
+msgstr "Emparejado"
+
+msgid "Reconnects on its own"
+msgstr "Se reconecta solo"
+
+msgid "Battery"
+msgstr "Batería"
+
+msgid "Bluetooth audio is not set up on this device yet: it can pair, but sound stays on HDMI."
+msgstr "El audio Bluetooth todavía no está configurado en este aparato: se puede emparejar, pero el sonido sigue por HDMI."
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Pair"
+msgstr "Emparejar"
+
+msgid "Pairing with {}..."
+msgstr "Emparejando con {}..."
+
+msgid "{} paired: it will reconnect on its own"
+msgstr "{} emparejado: se reconectará solo"
+
+msgid "Connecting {}..."
+msgstr "Conectando {}..."
+
+msgid "{} connected"
+msgstr "{} conectado"
+
+msgid "Disconnecting {}..."
+msgstr "Desconectando {}..."
+
+msgid "{} disconnected"
+msgstr "{} desconectado"
+
+msgid "Forget {}? It will need pairing again."
+msgstr "¿Olvidar {}? Habrá que emparejarlo de nuevo."
+
+msgid "Forgetting {}..."
+msgstr "Olvidando {}..."
+
+msgid "{} forgotten"
+msgstr "{} olvidado"
+
+msgid "BLUETOOTH"
+msgstr "BLUETOOTH"
+
+msgid "No devices. Y searches for 30 s."
+msgstr "No hay dispositivos. Y busca 30 s."
+
+msgid "search"
+msgstr "buscar"
+
+msgid "on/off"
+msgstr "encender/apagar"
+
+msgid "more v"
+msgstr "más v"
+
+msgid "^ more"
+msgstr "^ más"

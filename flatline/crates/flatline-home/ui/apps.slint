@@ -70,7 +70,7 @@ export component Title inherits Text {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Launcher: 4 columns x 2 rows
+// Launcher: 4 columns, up to 3 rows on screen; more rows scroll with the cursor
 
 export component AppsScreen inherits Rectangle {
     in property <[AppEntry]> apps;
@@ -79,6 +79,7 @@ export component AppsScreen inherits Rectangle {
     callback back();
 
     public function grab() {
+        root.follow();
         scope.focus();
     }
 
@@ -86,6 +87,17 @@ export component AppsScreen inherits Rectangle {
 
     function move(dx: int, dy: int) {
         root.current = max(0, min(root.apps.length - 1, root.current + dx + dy * root.columns));
+        root.follow();
+    }
+
+    // keep the cursor's row on screen (also after Rust moves the cursor)
+    public function follow() {
+        if (Math.floor(root.current / root.columns) < root.first-row) {
+            root.first-row = Math.floor(root.current / root.columns);
+        }
+        if (Math.floor(root.current / root.columns) >= root.first-row + root.shown-rows) {
+            root.first-row = Math.floor(root.current / root.columns) - root.shown-rows + 1;
+        }
     }
 
     scope := FocusScope {
@@ -124,24 +136,42 @@ export component AppsScreen inherits Rectangle {
         text: @tr("APPS");
     }
 
+    // more rows above or below the ones shown
+    Text {
+        x: root.width - 16px - self.width;
+        y: 14px;
+        text: root.first-row + root.shown-rows < root.rows ? @tr("more v") : (root.first-row > 0 ? @tr("^ more") : "");
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.neon;
+    }
+
     Text {
         x: 90px;
         y: 14px;
+        width: root.width - 90px - 96px;
+        overflow: elide;
         text: root.current < root.apps.length ? root.apps[root.current].subtitle : "";
         font-family: Theme.data-font;
         font-size: 13px;
         color: Theme.ink-dim;
     }
 
-    // Two rows of tall tiles while they fit; with more apps the tiles get shorter.
+    // Two rows of tall tiles while they fit; with more apps the tiles get shorter, down to three
+    // rows. Past that the grid scrolls: the cursor's row stays on screen.
     property <int> rows: Math.ceil(root.apps.length / root.columns);
-    property <length> tile-h: Math.min(170px, (root.height - 44px - 28px - 6px) / Math.max(1, root.rows) - 12px);
+    property <int> shown-rows: Math.min(3, Math.max(1, root.rows));
+    // first row on screen: moves only when the cursor leaves the rows shown
+    in-out property <int> first-row: 0;
+    property <length> tile-h: Math.min(170px, (root.height - 44px - 28px - 6px) / root.shown-rows - 12px);
     property <bool> compact: root.tile-h < 150px;
 
     for app[i] in root.apps: Rectangle {
         property <bool> on: i == root.current;
+        property <int> grid-row: Math.floor(i / root.columns);
+        visible: grid-row >= root.first-row && grid-row < root.first-row + root.shown-rows;
         x: 16px + Math.mod(i, root.columns) * 154px;
-        y: 44px + Math.floor(i / root.columns) * (root.tile-h + 12px);
+        y: 44px + (grid-row - root.first-row) * (root.tile-h + 12px);
         width: 146px;
         height: root.tile-h;
 

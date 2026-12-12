@@ -8,7 +8,7 @@ Status: phase 1 done and in daily use on the device. Home, Network (Wi-Fi, Ether
 sound, System (time, keyboard, password, interfaces, boot), power, the app launcher (terminal, calculator,
 clock, calendar, notes, monitor, music and video players) and a screen blanker. It draws on KMS at 640x480
 through the GPU and works with the keyboard, the D-pad and game buttons, and the touch panel.
-Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in, plus Updates (check, review and install system updates; the upgrade runs as its own systemd unit, so it finishes even if the UI restarts) Services (start, stop, restart, enable at boot, with details and the journal) and a System log (the journal by view: this boot, warnings, errors, kernel, the previous boot, one program; read-only). Next: the rest of phase 2 (Bluetooth, hotspot, EEPROM) and phase 3 (a minimal Wayland desktop).
+Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in, plus Updates (check, review and install system updates; the upgrade runs as its own systemd unit, so it finishes even if the UI restarts) Services (start, stop, restart, enable at boot, with details and the journal) a System log (the journal by view: this boot, warnings, errors, kernel, the previous boot, one program; read-only) and Bluetooth (search, pair, connect, forget; flatline is its own BlueZ pairing agent and the adapter is pairable only while a search runs; no Bluetooth audio yet). Next: the rest of phase 2 (hotspot, EEPROM) and phase 3 (a minimal Wayland desktop).
 
 ## Screenshots
 
@@ -23,6 +23,7 @@ Rendered by `scripts/screenshots.sh` from the self-test, with mock data.
 | ![Disk health (SMART)](docs/screenshots/disks-smart.png) | ![Filesystem check](docs/screenshots/disks-fsck.png) | ![Updates](docs/screenshots/updates.png) |
 | ![Upgrade log](docs/screenshots/updates-done.png) | ![Services](docs/screenshots/services.png) | ![Service details](docs/screenshots/services-details.png) |
 | ![System log](docs/screenshots/log.png) | ![Log views](docs/screenshots/log-filter.png) | ![Log entry](docs/screenshots/log-details.png) |
+| ![Bluetooth](docs/screenshots/bluetooth.png) | ![Numeric comparison](docs/screenshots/bluetooth-confirm.png) | ![Keyboard passkey](docs/screenshots/bluetooth-passkey.png) |
 
 ## Layout
 

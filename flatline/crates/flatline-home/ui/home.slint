@@ -288,7 +288,7 @@ export component HomeWindow inherits Window {
             monitor.grab();
         } else if (root.screen == "files") {
             files.grab();
-        } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log") {
+        } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log" || root.screen == "bluetooth") {
             tool.grab();
         } else {
             keys.focus();
@@ -573,6 +573,53 @@ export component HomeWindow inherits Window {
         if (key == "log-source") { return @tr("Only {}", arg); }
         if (key == "log-entries") { return @tr("{} entries", arg); }
         if (key == "log-one") { return @tr("1 entry"); }
+        if (key == "Bluetooth") { return @tr("Bluetooth"); }
+        if (key == "pair keyboards, mice, gamepads") { return @tr("pair keyboards, mice, gamepads"); }
+        if (key == "bt-starting") { return @tr("Starting Bluetooth..."); }
+        if (key == "bt-scan-started") { return @tr("Searching for 30 s: put the device in pairing mode"); }
+        if (key == "bt-scan-done") { return @tr("Search finished"); }
+        if (key == "bt-keyboard") { return @tr("keyboard"); }
+        if (key == "bt-mouse") { return @tr("mouse"); }
+        if (key == "bt-gamepad") { return @tr("gamepad"); }
+        if (key == "bt-audio") { return @tr("audio"); }
+        if (key == "bt-phone") { return @tr("phone"); }
+        if (key == "bt-computer") { return @tr("computer"); }
+        if (key == "bt-device") { return @tr("device"); }
+        if (key == "bt-connected") { return @tr("connected"); }
+        if (key == "bt-paired") { return @tr("paired"); }
+        if (key == "bt-not-paired") { return @tr("not paired"); }
+        if (key == "bt-off") { return @tr("Bluetooth is off"); }
+        if (key == "bt-on") { return @tr("on · {}", arg); }
+        if (key == "bt-searching") { return @tr("searching... {} s", arg); }
+        if (key == "bt-confirm") { return @tr("Same number on {}?", arg); }
+        if (key == "bt-yes") { return @tr("Yes, pair"); }
+        if (key == "bt-no") { return @tr("No"); }
+        if (key == "bt-type") { return @tr("Type this on {}", arg); }
+        if (key == "bt-type-help") { return @tr("Type the number on the keyboard you are pairing, then press Enter on it."); }
+        if (key == "bt-turning-off") { return @tr("Turning Bluetooth off..."); }
+        if (key == "bt-turning-on") { return @tr("Turning Bluetooth on..."); }
+        if (key == "bt-on-ok") { return @tr("Bluetooth is on"); }
+        if (key == "bt-turn-off") { return @tr("Turn off"); }
+        if (key == "bt-confirm-off") { return @tr("Turn off Bluetooth? Connected devices drop."); }
+        if (key == "bt-off-first") { return @tr("Bluetooth is off: X turns it on"); }
+        if (key == "Type") { return @tr("Type"); }
+        if (key == "bt-paired-q") { return @tr("Paired"); }
+        if (key == "bt-trusted-q") { return @tr("Reconnects on its own"); }
+        if (key == "Battery") { return @tr("Battery"); }
+        if (key == "bt-no-audio") { return @tr("Bluetooth audio is not set up on this device yet: it can pair, but sound stays on HDMI."); }
+        if (key == "Connect") { return @tr("Connect"); }
+        if (key == "Disconnect") { return @tr("Disconnect"); }
+        if (key == "Forget") { return @tr("Forget"); }
+        if (key == "Pair") { return @tr("Pair"); }
+        if (key == "bt-pairing") { return @tr("Pairing with {}...", arg); }
+        if (key == "bt-paired-ok") { return @tr("{} paired: it will reconnect on its own", arg); }
+        if (key == "bt-connecting") { return @tr("Connecting {}...", arg); }
+        if (key == "bt-connected-ok") { return @tr("{} connected", arg); }
+        if (key == "bt-disconnecting") { return @tr("Disconnecting {}...", arg); }
+        if (key == "bt-disconnected-ok") { return @tr("{} disconnected", arg); }
+        if (key == "bt-confirm-forget") { return @tr("Forget {}? It will need pairing again.", arg); }
+        if (key == "bt-forgetting") { return @tr("Forgetting {}...", arg); }
+        if (key == "bt-forgot") { return @tr("{} forgotten", arg); }
         if (key == "log-latest") { return @tr("latest {}", arg); }
         if (key == "log-refreshed") { return @tr("Log refreshed"); }
         if (key == "log-no-previous") { return @tr("No previous boot in the journal"); }
@@ -891,7 +938,7 @@ export component HomeWindow inherits Window {
         y: 28px;
         width: root.width;
         height: root.height - 28px;
-        visible: root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log";
+        visible: root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log" || root.screen == "bluetooth";
         app: root.screen;
         subtitle: root.tool-subtitle;
         rows: root.tool-rows;

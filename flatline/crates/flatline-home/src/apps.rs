@@ -28,6 +28,7 @@ const APPS: &[(&str, &str, &str, &str, &str)] = &[
     ("log", "System log", "journal: errors, boots, kernel", "≡", "internal"),
     ("sono", "Sono", "music from ~/Music and USB", "))", "external"),
     ("kine", "Kine", "video from ~/Videos and USB", "[>", "external"),
+    ("bluetooth", "Bluetooth", "pair keyboards, mice, gamepads", "<B>", "internal"),
 ];
 
 pub fn notes_path() -> PathBuf {

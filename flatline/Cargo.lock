@@ -1056,9 +1056,11 @@ dependencies = [
 name = "flatline-core"
 version = "0.0.1"
 dependencies = [
+ "async-io",
  "chrono",
  "flatline-helper",
  "libc",
+ "serde",
  "serde_json",
  "zbus",
 ]

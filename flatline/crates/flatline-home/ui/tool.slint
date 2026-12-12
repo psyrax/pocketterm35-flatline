@@ -23,7 +23,7 @@ export struct ReportLine {
 }
 
 export component ToolScreen inherits Rectangle {
-    // "disks", "updates", "services", "log"
+    // "disks", "updates", "services", "log", "bluetooth"
     in property <string> app;
     in property <string> subtitle;
     in property <[ToolRow]> rows;
@@ -127,11 +127,11 @@ export component ToolScreen inherits Rectangle {
     Title {
         x: 16px;
         y: 10px;
-        text: root.app == "updates" ? @tr("UPDATES") : (root.app == "services" ? @tr("SERVICES") : (root.app == "log" ? @tr("SYSTEM LOG") : @tr("DISKS")));
+        text: root.app == "updates" ? @tr("UPDATES") : (root.app == "services" ? @tr("SERVICES") : (root.app == "log" ? @tr("SYSTEM LOG") : (root.app == "bluetooth" ? @tr("BLUETOOTH") : @tr("DISKS"))));
     }
 
     Text {
-        x: root.app == "updates" ? 136px : (root.app == "services" ? 140px : (root.app == "log" ? 168px : 110px));
+        x: root.app == "updates" ? 136px : (root.app == "services" ? 140px : (root.app == "log" ? 168px : (root.app == "bluetooth" ? 160px : 110px)));
         y: 14px;
         width: root.width - self.x - 12px;
         overflow: elide;
@@ -144,7 +144,7 @@ export component ToolScreen inherits Rectangle {
     if root.rows.length == 0: Text {
         x: 16px;
         y: root.list-y + 10px;
-        text: root.app == "updates" ? @tr("No updates waiting. Y checks for new ones.") : (root.app == "services" ? @tr("No services found.") : (root.app == "log" ? @tr("Nothing logged for this view. X picks another.") : @tr("No disks found.")));
+        text: root.app == "updates" ? @tr("No updates waiting. Y checks for new ones.") : (root.app == "services" ? @tr("No services found.") : (root.app == "log" ? @tr("Nothing logged for this view. X picks another.") : (root.app == "bluetooth" ? @tr("No devices. Y searches for 30 s.") : @tr("No disks found."))));
         font-family: Theme.data-font;
         font-size: 14px;
         color: Theme.ink-faint;
@@ -222,6 +222,11 @@ export component ToolScreen inherits Rectangle {
             { key: "Y", action: @tr("check") },
             { key: "X", action: @tr("install all") },
             { key: "A", action: @tr("log") },
+            { key: "B", action: @tr("back") },
+        ] : root.app == "bluetooth" ? [
+            { key: "A", action: @tr("actions") },
+            { key: "Y", action: @tr("search") },
+            { key: "X", action: @tr("on/off") },
             { key: "B", action: @tr("back") },
         ] : root.app == "log" ? [
             { key: "A", action: @tr("details") },

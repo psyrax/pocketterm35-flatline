@@ -3,6 +3,7 @@
 //! Nothing here depends on a UI toolkit, so it is unit-tested on any host.
 
 pub mod apps;
+pub mod bt;
 pub mod calc;
 pub mod disks;
 pub mod files;
