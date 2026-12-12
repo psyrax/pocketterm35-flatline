@@ -60,7 +60,8 @@ pub fn merge(units: &str, files: &str) -> Result<Vec<Service>, String> {
     out.retain(|s| {
         let managed = s.enabled() || s.file_state == "disabled";
         let live = s.failed() || s.running();
-        !s.name.ends_with("@.service") && (s.failed() || ((managed || live) && !s.name.starts_with("systemd-")))
+        // template instances (getty@tty2...) are never managed: the helper refuses them
+        !s.name.contains('@') && (s.failed() || ((managed || live) && !s.name.starts_with("systemd-")))
     });
     out.sort_by(|a, b| (!a.failed(), !a.running(), &a.name).cmp(&(!b.failed(), !b.running(), &b.name)));
     Ok(out)
@@ -106,8 +107,8 @@ mod tests {
         let names: Vec<&str> = s.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(
             names,
-            ["smartmontools.service", "avahi-daemon.service", "cron.service", "flatline-helper.service", "getty@tty2.service", "ssh.service", "bluetooth.service", "keyboard-setup.service"],
-            "failed, running, then the rest; no static, no systemd-*, no template"
+            ["smartmontools.service", "avahi-daemon.service", "cron.service", "flatline-helper.service", "ssh.service", "bluetooth.service", "keyboard-setup.service"],
+            "failed, running, then the rest; no static, no systemd-*, no template or instance"
         );
         let bt = s.iter().find(|s| s.name == "bluetooth.service").unwrap();
         assert_eq!((bt.active.as_str(), bt.file_state.as_str()), ("inactive", "disabled"), "a disabled unit that is not loaded still shows");

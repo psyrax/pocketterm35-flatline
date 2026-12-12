@@ -949,8 +949,8 @@ msgstr "PID principal"
 msgid "Protected"
 msgstr "Protegido"
 
-msgid "flatline needs it: no actions"
-msgstr "flatline lo necesita: sin acciones"
+msgid "flatline leaves it alone: no actions"
+msgstr "flatline no lo toca: sin acciones"
 
 msgid "Starting {}..."
 msgstr "Iniciando {}..."

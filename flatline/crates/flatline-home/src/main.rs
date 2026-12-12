@@ -709,7 +709,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         })),
         (600, Box::new(move |w, snap| {
             let first = w.get_tool_rows().row_data(0).map(|r| (r.title.to_string(), r.tone.to_string())).unwrap_or_default();
-            ok(w.get_tool_rows().row_count() == 8 && first == ("smartmontools".into(), "bad".into()), format!("8 services, the failed one first in red ({first:?})"))?;
+            ok(w.get_tool_rows().row_count() == 7 && first == ("smartmontools".into(), "bad".into()), format!("7 services, the failed one first in red ({first:?})"))?;
             shot(w, snap, "services")?;
             for _ in 0..3 {
                 press(w, Key::DownArrow);

@@ -55,11 +55,32 @@ pub const APT_REFRESH_SECS: u64 = 300;
 pub const SERVICE_SECS: u64 = 100;
 pub const SERVICE_ACTIONS: [&str; 5] = ["start", "stop", "restart", "enable", "disable"];
 
-/// Services the UI must not stop or disable: the UI itself, its helper and keys, the bus, systemd's
-/// own units, the rescue console and the network. The helper refuses them whatever the client says.
+/// Services flatline must not touch, refused by the helper whatever the client says:
+/// - what flatline runs on: the UI, its helper and keys, the bus, systemd's own units, the network;
+/// - anything that hands out a shell or ends the system: debug-shell (a root shell on tty9),
+///   rescue, emergency, the gettys, halt/poweroff/reboot/kexec;
+/// - every template instance ("x@y.service": gettys, user@, serial consoles...).
+///
+/// Running units also need an enabled/disabled unit file (checked in execute), so static,
+/// generated and masked units are out too.
 pub fn protected_service(name: &str) -> bool {
-    const EXACT: [&str; 6] = ["flatline.service", "flatline-helper.service", "pocketterm-keys.service", "getty@tty1.service", "NetworkManager.service", APT_UNIT];
-    EXACT.contains(&name) || ["dbus", "systemd-", "user@", "user-runtime-dir@"].iter().any(|p| name.starts_with(p))
+    const EXACT: [&str; 14] = [
+        "flatline.service",
+        "flatline-helper.service",
+        "pocketterm-keys.service",
+        "NetworkManager.service",
+        APT_UNIT,
+        "debug-shell.service",
+        "rescue.service",
+        "emergency.service",
+        "console-getty.service",
+        "halt.service",
+        "poweroff.service",
+        "reboot.service",
+        "kexec.service",
+        "polkit.service",
+    ];
+    name.contains('@') || EXACT.contains(&name) || ["dbus", "systemd-", "getty", "autovt"].iter().any(|p| name.starts_with(p))
 }
 
 /// A unit name of the shape systemd uses for services; existence is checked when running.
@@ -590,9 +611,15 @@ pub fn execute(op: &Op, user: &str, runner: &mut dyn Runner) -> Result<String, S
             )
         }
         Op::Service { name, action } => {
-            let (_, load, _) = runner.run_status("/usr/bin/systemctl", &["show", "-p", "LoadState", "--value", name])?;
-            if load.trim() != "loaded" {
-                return Err(format!("{name} is not a loaded service ({})", load.trim()));
+            let (_, show, _) = runner.run_status("/usr/bin/systemctl", &["show", "-p", "LoadState", "-p", "UnitFileState", name])?;
+            let prop = |k: &str| show.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('='))).unwrap_or("").trim().to_owned();
+            if prop("LoadState") != "loaded" {
+                return Err(format!("{name} is not a loaded service ({})", prop("LoadState")));
+            }
+            // only units an administrator installs to be switched on and off
+            let file = prop("UnitFileState");
+            if file != "enabled" && file != "disabled" {
+                return Err(format!("{name} is {}: flatline only manages enabled or disabled services", if file.is_empty() { "without a unit file" } else { &file }));
             }
             let secs = SERVICE_SECS.to_string();
             let (code, out, err) = runner.run_status("/usr/bin/timeout", &[&secs, "/usr/bin/systemctl", action, name])?;
@@ -767,7 +794,12 @@ mod tests {
             self.0.push(format!("{program} {}", args.join(" ")));
             let cmd = args.join(" ");
             if program == "/usr/bin/systemctl" && cmd.contains("LoadState") {
-                return Ok((0, if self.1 == "missing" { "not-found\n" } else { "loaded\n" }.into(), String::new()));
+                let show = match self.1 {
+                    "missing" => "LoadState=not-found\nUnitFileState=\n",
+                    "static" => "LoadState=loaded\nUnitFileState=static\n",
+                    _ => "LoadState=loaded\nUnitFileState=enabled\n",
+                };
+                return Ok((0, show.into(), String::new()));
             }
             if program == "/usr/bin/systemctl" && args[0] == "show" {
                 let st = match self.1 {
@@ -881,18 +913,28 @@ mod tests {
         let t = Tree::new();
         let req = |name: &str, action: &str| p(&t, json!({"op":"service","args":{"name":name,"action":action}}));
         assert_eq!(req("cron.service", "restart"), Ok(Op::Service { name: "cron.service".into(), action: "restart" }));
-        assert_eq!(req("getty@tty2.service", "stop"), Ok(Op::Service { name: "getty@tty2.service".into(), action: "stop" }));
+        assert_eq!(req("avahi-daemon.service", "stop"), Ok(Op::Service { name: "avahi-daemon.service".into(), action: "stop" }));
         for (name, action) in [("cron.service", "mask"), ("cron.service", "kill"), ("cron", "start"), ("cron.timer", "start"), ("-x.service", "start"), ("../x.service", "start"), ("a b.service", "start"), (".service", "start")] {
             assert!(req(name, action).is_err(), "{name} {action}");
         }
-        for name in ["flatline.service", "flatline-helper.service", "pocketterm-keys.service", "dbus.service", "systemd-logind.service", "user@1000.service", "getty@tty1.service", "NetworkManager.service", "flatline-apt-upgrade.service"] {
+        // what flatline runs on, and whatever gives a shell or ends the system (debug-shell is a
+        // root shell on tty9; a getty instance is a login prompt)
+        for name in [
+            "flatline.service", "flatline-helper.service", "pocketterm-keys.service", "dbus.service", "systemd-logind.service", "user@1000.service",
+            "getty@tty1.service", "getty@tty2.service", "serial-getty@ttyAMA10.service", "autovt@tty3.service", "console-getty.service",
+            "NetworkManager.service", "flatline-apt-upgrade.service", "debug-shell.service", "rescue.service", "emergency.service",
+            "reboot.service", "poweroff.service", "halt.service", "kexec.service", "any@thing.service",
+        ] {
             let e = req(name, "stop").unwrap_err();
             assert!(e.contains("protected"), "{name}: {e}");
         }
         assert!(p(&t, json!({"op":"service","args":{"name":"cron.service","action":"stop","now":true}})).is_err());
         let mut r = Record::default();
         execute(&Op::Service { name: "cron.service".into(), action: "restart" }, "pi", &mut r).unwrap();
-        assert_eq!(r.0, ["/usr/bin/systemctl show -p LoadState --value cron.service", "/usr/bin/timeout 100 /usr/bin/systemctl restart cron.service"]);
+        assert_eq!(r.0, ["/usr/bin/systemctl show -p LoadState -p UnitFileState cron.service", "/usr/bin/timeout 100 /usr/bin/systemctl restart cron.service"]);
+        let mut r = Record(vec![], "static");
+        assert!(execute(&Op::Service { name: "alsa-restore.service".into(), action: "start" }, "pi", &mut r).unwrap_err().contains("static"));
+        assert_eq!(r.0.len(), 1, "a static unit is never run");
         let mut r = Record(vec![], "missing");
         assert!(execute(&Op::Service { name: "nope.service".into(), action: "start" }, "pi", &mut r).unwrap_err().contains("not a loaded service"));
         assert_eq!(r.0.len(), 1);

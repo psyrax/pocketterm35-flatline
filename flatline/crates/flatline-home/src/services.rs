@@ -150,8 +150,9 @@ impl Services {
                     lines.push(line("Main PID", pid, false));
                     lines.push(line("Memory", bytes(&get("MemoryCurrent")), false));
                 }
-                if services::protected(&name) {
-                    lines.push(line("Protected", say(&w, "flatline needs it: no actions").into(), false));
+                let file = get("UnitFileState");
+                if services::protected(&name) || (file != "enabled" && file != "disabled") {
+                    lines.push(line("Protected", say(&w, "flatline leaves it alone: no actions").into(), false));
                 }
                 tool::report(&w, format!("{} — {}", short(&name), get("Description")), kind, format!("{active} · {sub}"), lines, tool::log_tail(&log, 8), true);
             });
@@ -194,7 +195,9 @@ impl Tool for Services {
     fn open_menu(&self, w: &HomeWindow, i: usize) {
         let Some(s) = self.list.borrow().get(i).cloned() else { return };
         let mut items: Vec<(&str, SharedString)> = vec![("details", say(w, "Details"))];
-        if !services::protected(&s.name) {
+        // the helper only acts on unprotected units with an enabled/disabled file
+        let manageable = s.enabled() || s.file_state == "disabled";
+        if manageable && !services::protected(&s.name) {
             if s.running() || s.active == "active" {
                 items.push(("stop", say(w, "Stop")));
                 items.push(("restart", say(w, "Restart")));
