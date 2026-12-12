@@ -47,6 +47,39 @@ pub enum Op {
     AptUpgrade,
     /// systemctl start/stop/restart/enable/disable of a validated, unprotected service.
     Service { name: String, action: &'static str },
+    /// Read-only: the bootloader EEPROM config (`rpi-eeprom-config`; vcgencmd needs root).
+    EepromGet,
+    /// One of Waveshare's two EEPROM fixes on or off (EEPROM_KEYS); staged for the next boot.
+    EepromSet { key: &'static str, on: bool },
+}
+
+/// Waveshare's FAQ fixes, the only EEPROM settings flatline changes:
+/// - "psu-5a": PSU_MAX_CURRENT=5000, when the Pi warns the supply cannot give 5 A (USB power);
+/// - "no-netinstall": NET_INSTALL_AT_POWER_ON=0, when the boot screen shows garbage.
+pub const EEPROM_KEYS: [(&str, &str, &str); 2] = [("psu-5a", "PSU_MAX_CURRENT", "5000"), ("no-netinstall", "NET_INSTALL_AT_POWER_ON", "0")];
+/// Where the new config is written for `rpi-eeprom-config --apply` (the helper's RuntimeDirectory).
+pub const EEPROM_CONF: &str = "/run/flatline/eeprom.conf";
+pub const EEPROM_SECS: u64 = 120;
+
+/// (psu-5a, no-netinstall) as set in an EEPROM config.
+pub fn eeprom_flags(conf: &str) -> (bool, bool) {
+    let has = |k: &str, v: &str| conf.lines().any(|l| l.trim() == format!("{k}={v}"));
+    (has(EEPROM_KEYS[0].1, EEPROM_KEYS[0].2), has(EEPROM_KEYS[1].1, EEPROM_KEYS[1].2))
+}
+
+/// The config with `key` (an EEPROM_KEYS id) set or taken out. On replaces any line for that
+/// property; off removes only the fix's own line (back to the bootloader's default) and leaves a
+/// value someone else chose. A set line goes right after "[all]" (or on top without sections).
+pub fn eeprom_edit(conf: &str, key: &str, on: bool) -> Result<String, String> {
+    let (_, prop, value) = EEPROM_KEYS.iter().find(|(id, _, _)| *id == key).ok_or("unknown EEPROM setting")?;
+    let ours = format!("{prop}={value}");
+    let drop = |l: &str| if on { l.trim_start().starts_with(&format!("{prop}=")) } else { l.trim() == ours };
+    let mut lines: Vec<String> = conf.lines().filter(|l| !drop(l)).map(str::to_owned).collect();
+    if on {
+        let at = lines.iter().position(|l| l.trim() == "[all]").map(|i| i + 1).unwrap_or(0);
+        lines.insert(at, format!("{prop}={value}"));
+    }
+    Ok(lines.join("\n") + "\n")
 }
 
 /// The transient unit that runs an upgrade; the UI follows it with systemctl show and journalctl.
@@ -172,6 +205,8 @@ impl Op {
             Op::AptRefresh => "apt-refresh",
             Op::AptUpgrade => "apt-upgrade",
             Op::Service { .. } => "service",
+            Op::EepromGet => "eeprom-get",
+            Op::EepromSet { .. } => "eeprom-set",
         }
     }
 }
@@ -318,6 +353,7 @@ pub fn client_timeout(op: &str) -> Duration {
         "disk-health" | "disk-read-test" => Duration::from_secs(DISK_SECS + 30),
         "apt-refresh" => Duration::from_secs(APT_REFRESH_SECS + 40),
         "service" => Duration::from_secs(SERVICE_SECS + 20),
+        "eeprom-set" => Duration::from_secs(EEPROM_SECS + 30),
         _ => Duration::from_secs(60),
     }
 }
@@ -419,6 +455,16 @@ pub fn parse(line: &str, roots: &Roots) -> Result<Op, String> {
             expect_keys(a, &[], &[])?;
             Op::AptUpgrade
         }
+        "eeprom-get" => {
+            expect_keys(a, &[], &[])?;
+            Op::EepromGet
+        }
+        "eeprom-set" => {
+            expect_keys(a, &["key", "on"], &[])?;
+            let want = string_arg(a, "key")?;
+            let key = EEPROM_KEYS.iter().map(|(id, _, _)| *id).find(|id| *id == want).ok_or("key: psu-5a or no-netinstall")?;
+            Op::EepromSet { key, on: bool_arg(a, "on")? }
+        }
         "service" => {
             expect_keys(a, &["name", "action"], &[])?;
             let name = string_arg(a, "name")?;
@@ -466,6 +512,8 @@ pub trait Runner {
     fn set_fan_curve(&mut self, trips: &[u32; 4]) -> Result<(), String>;
     /// Run and return (exit code, stdout, stderr) whatever the code; Err only if it cannot start.
     fn run_status(&mut self, program: &str, args: &[&str]) -> Result<(i32, String, String), String>;
+    /// Write a root-only file (mode 0600), replacing it.
+    fn write_private(&mut self, path: &str, content: &str) -> Result<(), String>;
 }
 
 fn tail(text: &str, lines: usize) -> String {
@@ -609,6 +657,27 @@ pub fn execute(op: &Op, user: &str, runner: &mut dyn Runner) -> Result<String, S
                 ],
                 None,
             )
+        }
+        Op::EepromGet => runner.run("/usr/bin/rpi-eeprom-config", &[], None),
+        Op::EepromSet { key, on } => {
+            let current = runner.run("/usr/bin/rpi-eeprom-config", &[], None)?;
+            let new = eeprom_edit(&current, key, *on)?;
+            if new.trim() == current.trim() {
+                return Ok("unchanged".into());
+            }
+            runner.write_private(EEPROM_CONF, &new)?;
+            // Outside the helper's sandbox, like apt: rpi-eeprom-update stages the image and its
+            // config in /boot/firmware; the bootloader flashes it at the next boot.
+            let secs = EEPROM_SECS.to_string();
+            let (code, out, err) = runner.run_status(
+                "/usr/bin/timeout",
+                &[&secs, "/usr/bin/systemd-run", "--unit=flatline-eeprom", "--wait", "--pipe", "--quiet", "--collect", "/usr/bin/rpi-eeprom-config", "--apply", EEPROM_CONF],
+            )?;
+            match code {
+                0 => Ok(format!("{}\nEEPROM change staged: restart to apply", tail(&out, 4))),
+                124 => Err(format!("rpi-eeprom-config did not finish in {EEPROM_SECS} s")),
+                _ => Err(format!("rpi-eeprom-config failed ({code}): {}", tail(&err, 3))),
+            }
         }
         Op::Service { name, action } => {
             let (_, show, _) = runner.run_status("/usr/bin/systemctl", &["show", "-p", "LoadState", "-p", "UnitFileState", name])?;
@@ -776,6 +845,9 @@ mod tests {
     impl Runner for Record {
         fn run(&mut self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
             self.0.push(format!("{program} {}{}", args.join(" "), if stdin.is_some() { " <stdin>" } else { "" }));
+            if program == "/usr/bin/rpi-eeprom-config" {
+                return Ok("[all]\nBOOT_UART=1\nPOWER_OFF_ON_HALT=0\nBOOT_ORDER=0xf461\nNET_INSTALL_AT_POWER_ON=1\n".into());
+            }
             if program == "/usr/bin/passwd" {
                 // passwd -S: "pi L 2026-12-09 0 99999 7 -1"
                 return Ok(format!("pi {} 2026-12-09 0 99999 7 -1", if self.1.is_empty() { "L" } else { self.1 }));
@@ -788,6 +860,10 @@ mod tests {
         }
         fn set_fan_curve(&mut self, trips: &[u32; 4]) -> Result<(), String> {
             self.0.push(format!("FAN={trips:?}"));
+            Ok(())
+        }
+        fn write_private(&mut self, path: &str, content: &str) -> Result<(), String> {
+            self.0.push(format!("WRITE {path}: {}", content.trim_end().replace('\n', " | ")));
             Ok(())
         }
         fn run_status(&mut self, program: &str, args: &[&str]) -> Result<(i32, String, String), String> {
@@ -812,6 +888,9 @@ mod tests {
             }
             if program == "/usr/bin/systemctl" || cmd.contains("/usr/bin/systemctl") {
                 return Ok((0, String::new(), String::new()));
+            }
+            if cmd.contains("rpi-eeprom-config --apply") {
+                return Ok((0, "Updating bootloader EEPROM\n image: /lib/firmware/raspberrypi/bootloader-2712/default/pieeprom.bin\nEEPROM update pending. Please reboot to apply the update.".into(), String::new()));
             }
             if cmd.contains("apt-get") {
                 return Ok(if self.1 == "offline" {
@@ -906,6 +985,38 @@ mod tests {
             assert_eq!(r.0[1..3], ["/usr/bin/systemctl stop flatline-apt-upgrade.service".to_owned(), "/usr/bin/systemctl reset-failed flatline-apt-upgrade.service".to_owned()], "{earlier}");
             assert!(r.0[3].starts_with("/usr/bin/systemd-run"));
         }
+    }
+
+    #[test]
+    fn eeprom_edits_only_the_two_fixes() {
+        let conf = "[all]\nBOOT_UART=1\nNET_INSTALL_AT_POWER_ON=1\n";
+        assert_eq!(eeprom_flags(conf), (false, false));
+        let a = eeprom_edit(conf, "psu-5a", true).unwrap();
+        assert_eq!(a, "[all]\nPSU_MAX_CURRENT=5000\nBOOT_UART=1\nNET_INSTALL_AT_POWER_ON=1\n");
+        let b = eeprom_edit(&a, "no-netinstall", true).unwrap();
+        assert_eq!(eeprom_flags(&b), (true, true));
+        assert!(!b.contains("NET_INSTALL_AT_POWER_ON=1"), "the old value goes, not duplicated");
+        // off removes the fix's line: back to the bootloader default
+        assert_eq!(eeprom_flags(&eeprom_edit(&b, "psu-5a", false).unwrap()), (false, true));
+        // ...but leaves a value it did not set
+        assert_eq!(eeprom_edit("PSU_MAX_CURRENT=3000\n", "psu-5a", false).unwrap(), "PSU_MAX_CURRENT=3000\n");
+        assert_eq!(eeprom_edit("BOOT_UART=1\n", "psu-5a", true).unwrap(), "PSU_MAX_CURRENT=5000\nBOOT_UART=1\n");
+        assert!(eeprom_edit(conf, "BOOT_ORDER", true).is_err());
+
+        let roots = Roots::default();
+        assert!(parse(r#"{"op":"eeprom-set","args":{"key":"BOOT_ORDER","on":true}}"#, &roots).is_err());
+        assert!(parse(r#"{"op":"eeprom-set","args":{"key":"psu-5a"}}"#, &roots).is_err());
+        let op = parse(r#"{"op":"eeprom-set","args":{"key":"psu-5a","on":true}}"#, &roots).unwrap();
+        let mut r = Record::default();
+        let out = execute(&op, "pi", &mut r).unwrap();
+        assert!(out.contains("restart"));
+        assert!(r.0.iter().any(|c| c.starts_with("WRITE /run/flatline/eeprom.conf: [all] | PSU_MAX_CURRENT=5000")), "{:?}", r.0);
+        assert!(r.0.iter().any(|c| c.contains("systemd-run --unit=flatline-eeprom --wait --pipe --quiet --collect /usr/bin/rpi-eeprom-config --apply /run/flatline/eeprom.conf")), "{:?}", r.0);
+        // already as wanted: nothing written, nothing applied
+        let op = parse(r#"{"op":"eeprom-set","args":{"key":"no-netinstall","on":false}}"#, &roots).unwrap();
+        let mut r = Record::default();
+        assert_eq!(execute(&op, "pi", &mut r).unwrap(), "unchanged");
+        assert!(!r.0.iter().any(|c| c.starts_with("WRITE") || c.contains("--apply")));
     }
 
     #[test]

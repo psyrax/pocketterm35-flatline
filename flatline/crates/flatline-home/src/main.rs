@@ -76,6 +76,34 @@ thread_local! {
     static SCREEN_HOOKS: RefCell<Vec<ScreenHook>> = RefCell::new(Vec::new());
 }
 
+type ChoiceHook = Box<dyn Fn(&str)>;
+
+thread_local! {
+    static CHOICE_HOOKS: RefCell<Vec<(&'static str, ChoiceHook)>> = RefCell::new(Vec::new());
+    static CHOICE_OWNER: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+}
+
+/// The "choice" overlay is shared (Settings pickers, the hotspot confirmation): each opener says
+/// it owns the next pick, and only that owner's hook gets it.
+pub fn on_choice(owner: &'static str, f: impl Fn(&str) + 'static) {
+    CHOICE_HOOKS.with(|h| h.borrow_mut().push((owner, Box::new(f))));
+}
+
+pub fn choice_owner(owner: &'static str) {
+    CHOICE_OWNER.with(|o| o.set(owner));
+}
+
+fn wire_choices(window: &HomeWindow) {
+    window.on_choice_picked(|choice| {
+        let owner = CHOICE_OWNER.with(|o| o.replace(""));
+        CHOICE_HOOKS.with(|h| {
+            if let Some((_, f)) = h.borrow().iter().find(|(o, _)| *o == owner) {
+                f(&choice);
+            }
+        });
+    });
+}
+
 /// Run `f` whenever the shown screen changes. Slint keeps one handler per callback, so modules
 /// register here instead of calling on_screen_changed (which would replace each other's).
 pub fn on_screen(f: impl Fn(&str) + 'static) {
@@ -420,7 +448,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         })),
         (800, Box::new(move |w, snap| {
             let n = w.get_settings_rows().row_count();
-            ok(n == 10 && w.get_settings_tab_index() == 1, format!("R -> Settings tab with 10 rows (got {n})"))?;
+            ok(n == 12 && w.get_settings_tab_index() == 1, format!("R -> Settings tab with 12 rows (got {n})"))?;
             shot(w, snap, "system-settings")?;
             press(w, Key::DownArrow);
             press(w, "a");
@@ -455,6 +483,24 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         })),
         (800, Box::new(move |w, _| {
             ok(w.get_overlay().is_empty() && w.get_settings_rows().row_data(5).is_some_and(|r| r.value == "max"), "picked the max fan preset".into())?;
+            // EEPROM: Waveshare's USB power fix, explained in the picker
+            press(w, Key::DownArrow);
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(
+                w.get_overlay() == "choice" && w.get_choice_items().row_count() == 3 && w.get_choice_current() == 1 && w.get_choice_detail().contains("5 A"),
+                format!("A on USB power: 5 A / standard / Cancel, on standard, with the symptom (detail {:?})", w.get_choice_detail()),
+            )
+        })),
+        (300, Box::new(move |w, snap| {
+            shot(w, snap, "system-eeprom")?;
+            press(w, Key::UpArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (800, Box::new(move |w, _| {
+            ok(w.get_settings_rows().row_data(7).is_some_and(|r| r.id == "eeprom-psu" && r.value == "5 A supply"), "the helper staged PSU_MAX_CURRENT=5000".into())?;
+            ok(w.get_settings_rows().row_data(8).is_some_and(|r| r.id == "eeprom-net" && r.value == "standard"), "the other fix is untouched".into())?;
             press(w, "r");
             Ok(())
         })),
@@ -849,6 +895,46 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             press(w, "b");
             press(w, "b");
             ok(w.get_screen() == "home", "B B back to Home".into())?;
+            // Network › Hotspot against MockBackend
+            press(w, "2");
+            for _ in 0..3 {
+                press(w, "r");
+            }
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            let text = |m: slint::ModelRc<DetailLine>| (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>().join("; ");
+            let lines = text(w.get_hotspot_lines());
+            ok(!w.get_hotspot_on() && lines.contains("PocketTerm-0002") && lines.contains("first turned on"), format!("Hotspot tab: off, its name, password made later ({lines})"))?;
+            press(w, "a");
+            ok(w.get_overlay() == "choice" && w.get_choice_current() == 1 && w.get_choice_detail().contains("Wi-Fi (Neighbor-2G)"), format!("A asks first, Cancel focused, names the Wi-Fi that drops ({:?})", w.get_choice_detail()))?;
+            shot(w, snap, "network-hotspot-confirm")?;
+            press(w, Key::UpArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (3800, Box::new(move |w, snap| {
+            // the network worker first finishes the scan it starts on entry (3 s)
+            let text = |m: slint::ModelRc<DetailLine>| (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>().join("; ");
+            let lines = text(w.get_hotspot_lines());
+            ok(w.get_hotspot_on() && lines.contains("mock-pass-1") && lines.contains("10.42.0.1"), format!("on: password and address shown ({lines})"))?;
+            shot(w, snap, "network-hotspot")?;
+            press(w, "y");
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(!w.get_hotspot_on(), "A turns it off without asking".into())?;
+            press(w, "y");
+            let _ = snap;
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            let text = |m: slint::ModelRc<DetailLine>| (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>().join("; ");
+            ok(text(w.get_hotspot_lines()).contains("mock-pass-2"), "Y (while off) makes a new password".into())?;
+            let _ = snap;
+            press(w, "b");
+            ok(w.get_screen() == "home", "B back to Home".into())?;
             // volume overlay (pocketterm-keys writes the level; here it is set directly)
             w.set_volume_level(35);
             shot(w, snap, "volume")?;
@@ -988,6 +1074,7 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
 
     window.on_screen_changed(|name| SCREEN_HOOKS.with(|h| h.borrow().iter().for_each(|f| f(&name))));
     let worker = network::Worker::start(backend.clone());
+    wire_choices(&window);
     let _net_timer = network::wire(&window, &worker);
     settings::wire(&window, &worker);
     let _apps_timer = apps::wire(&window, &worker, exit_code.clone());

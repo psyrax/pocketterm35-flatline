@@ -47,7 +47,7 @@ export component Menu inherits Rectangle {
     }
 
     property <length> panel-width: 340px;
-    property <length> panel-height: 64px + (root.detail == "" ? 0px : 34px) + root.shown * 48px + 12px;
+    property <length> panel-height: 64px + (root.detail == "" ? 0px : 50px) + root.shown * 48px + 12px;
 
     panel := Rectangle {
         x: (root.width - root.panel-width) / 2;
@@ -94,7 +94,8 @@ export component Menu inherits Rectangle {
                 wrap: word-wrap;
                 font-size: 13px;
                 color: Theme.ink-dim;
-                height: 30px;
+                // up to three lines
+                height: 46px;
             }
 
             Rectangle {

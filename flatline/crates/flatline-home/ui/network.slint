@@ -47,7 +47,7 @@ component Row inherits Rectangle {
 }
 
 export component NetworkScreen inherits Rectangle {
-    // 0 Wi-Fi, 1 Ethernet, 2 This device
+    // 0 Wi-Fi, 1 Ethernet, 2 This device, 3 Hotspot
     in-out property <int> tab: 0;
     in property <bool> wifi-enabled;
     in property <[WifiRow]> networks;
@@ -55,6 +55,8 @@ export component NetworkScreen inherits Rectangle {
     in property <string> error-text;       // last failure, "" when none
     in property <[DetailLine]> ethernet-lines;
     in property <[DetailLine]> device-lines;
+    in property <[DetailLine]> hotspot-lines;
+    in property <bool> hotspot-on;
     // Wi-Fi rows: 0 toggle, 1 scan, 2.. networks, then "Other network"
     in-out property <int> current: 0;
     property <int> offset: 0;
@@ -69,6 +71,9 @@ export component NetworkScreen inherits Rectangle {
     callback other-network();
     callback back();
     callback tab-changed(int);
+    // A on the Hotspot tab (Rust asks first before turning it on); Y there: a new password
+    callback hotspot-toggle();
+    callback hotspot-new-password();
 
     public function grab() {
         scope.focus();
@@ -85,11 +90,15 @@ export component NetworkScreen inherits Rectangle {
     }
 
     function set-tab(t: int) {
-        root.tab = max(0, min(2, t));
+        root.tab = max(0, min(3, t));
         root.tab-changed(root.tab);
     }
 
     function activate() {
+        if (root.tab == 3) {
+            root.hotspot-toggle();
+            return;
+        }
         if (root.tab != 0) {
             return;
         }
@@ -136,6 +145,10 @@ export component NetworkScreen inherits Rectangle {
                 root.details(root.networks[root.current - 2]);
                 return accept;
             }
+            if ((event.text == "y" || event.text == "Y") && root.tab == 3 && !root.hotspot-on) {
+                root.hotspot-new-password();
+                return accept;
+            }
             if ((event.text == "y" || event.text == "Y") && root.on-network() && root.networks[root.current - 2].saved) {
                 root.forget(root.networks[root.current - 2]);
                 return accept;
@@ -167,7 +180,7 @@ export component NetworkScreen inherits Rectangle {
                 }
             }
 
-            for name[t] in [@tr("Wi-Fi"), @tr("Ethernet"), @tr("This device")]: Rectangle {
+            for name[t] in [@tr("Wi-Fi"), @tr("Ethernet"), @tr("This device"), @tr("Hotspot")]: Rectangle {
                 width: label.preferred-width + 24px;
                 label := Text {
                     text: name;
@@ -346,7 +359,7 @@ export component NetworkScreen inherits Rectangle {
         }
     }
 
-    // Ethernet and This device tabs: label / value lines
+    // Ethernet, This device and Hotspot tabs: label / value lines
     if root.tab != 0: VerticalLayout {
         x: 24px;
         y: 52px;
@@ -354,7 +367,7 @@ export component NetworkScreen inherits Rectangle {
         height: 360px;
         alignment: start;
         spacing: 10px;
-        for line in (root.tab == 1 ? root.ethernet-lines : root.device-lines): HorizontalLayout {
+        for line in (root.tab == 1 ? root.ethernet-lines : (root.tab == 3 ? root.hotspot-lines : root.device-lines)): HorizontalLayout {
             spacing: 16px;
             Text {
                 width: 180px;
@@ -391,6 +404,14 @@ export component NetworkScreen inherits Rectangle {
             if root.tab == 0: Hint {
                 key: "A";
                 action: @tr("connect");
+            }
+            if root.tab == 3: Hint {
+                key: "A";
+                action: root.hotspot-on ? @tr("turn off") : @tr("turn on");
+            }
+            if root.tab == 3 && !root.hotspot-on: Hint {
+                key: "Y";
+                action: @tr("new password");
             }
 
             if root.tab == 0: Hint {

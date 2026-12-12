@@ -94,6 +94,15 @@ impl Runner for System {
         Ok((status.code().unwrap_or(-1), text(out), text(err)))
     }
 
+    fn write_private(&mut self, path: &str, content: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let tmp = format!("{path}.new");
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp).map_err(|e| format!("{tmp}: {e}"))?;
+        f.write_all(content.as_bytes()).map_err(|e| format!("{tmp}: {e}"))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+    }
+
     fn set_fan_curve(&mut self, trips: &[u32; 4]) -> Result<(), String> {
         // The fan stages are the "active" trip points, in order (trip 0 is "critical").
         let mut active = Vec::new();

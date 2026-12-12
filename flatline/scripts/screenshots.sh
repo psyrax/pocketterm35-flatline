@@ -9,7 +9,7 @@ set -euo pipefail
 die() { echo "[screenshots] ERROR: $*" >&2; exit 1; }
 [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && { sed -n 2,7p "$0"; exit 0; }
 cd "$(dirname "$0")/.."
-keep="home apps network files files-menu system-settings system-fan display monitor clock calc disks disks-smart disks-fsck updates updates-done services services-details log log-details log-filter apps-scrolled bluetooth bluetooth-confirm bluetooth-passkey"
+keep="home apps network files files-menu system-settings system-fan display monitor clock calc disks disks-smart disks-fsck updates updates-done services services-details log log-details log-filter apps-scrolled bluetooth bluetooth-confirm bluetooth-passkey network-hotspot network-hotspot-confirm system-eeprom"
 if [ "${1:-}" = "--dry-run" ]; then echo "[screenshots] would render and keep: $keep"; exit 0; fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 cargo run -q -p flatline-home -- --mock --self-test --snapshot "$tmp/home.png" >/dev/null \

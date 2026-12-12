@@ -1260,3 +1260,84 @@ msgstr "más v"
 
 msgid "^ more"
 msgstr "^ más"
+
+msgid "Hotspot"
+msgstr "Hotspot"
+
+msgid "Band"
+msgstr "Banda"
+
+msgid "Devices"
+msgstr "Dispositivos"
+
+msgid "Internet for devices"
+msgstr "Internet para ellos"
+
+msgid "made when first turned on"
+msgstr "se crea al encenderlo por primera vez"
+
+msgid "(NetworkManager did not share it)"
+msgstr "(NetworkManager no la compartió)"
+
+msgid "none: only this PocketTerm"
+msgstr "ninguno: solo esta PocketTerm"
+
+msgid "Turn on the hotspot?"
+msgstr "¿Encender el hotspot?"
+
+msgid "Wi-Fi ({}) disconnects and SSH over Wi-Fi drops until you turn it off."
+msgstr "El Wi-Fi ({}) se desconecta y el SSH por Wi-Fi se corta hasta que lo apagues."
+
+msgid "Turn on"
+msgstr "Encender"
+
+msgid "Starting the hotspot..."
+msgstr "Encendiendo el hotspot..."
+
+msgid "Stopping the hotspot..."
+msgstr "Apagando el hotspot..."
+
+msgid "New hotspot password..."
+msgstr "Nueva contraseña del hotspot..."
+
+msgid "turn on"
+msgstr "encender"
+
+msgid "turn off"
+msgstr "apagar"
+
+msgid "new password"
+msgstr "nueva contraseña"
+
+msgid "USB power (after restart)"
+msgstr "Energía USB (al reiniciar)"
+
+msgid "Net install (after restart)"
+msgstr "Instalar por red (al reiniciar)"
+
+msgid "5 A supply"
+msgstr "fuente de 5 A"
+
+msgid "standard"
+msgstr "estándar"
+
+msgid "Bootloader EEPROM"
+msgstr "EEPROM del arranque"
+
+msgid "not readable"
+msgstr "no se pudo leer"
+
+msgid "USB power"
+msgstr "Energía USB"
+
+msgid "Boot network install"
+msgstr "Instalación por red al encender"
+
+msgid "5 A supply: full USB power"
+msgstr "fuente de 5 A: USB con toda la corriente"
+
+msgid "Only with a 5 A supply, if the Pi warns it cannot give 5 A to USB. Applies after a restart."
+msgstr "Solo con fuente de 5 A, si el Pi avisa que no puede dar 5 A al USB. Aplica al reiniciar."
+
+msgid "Turn it off if the screen shows garbage while booting. Applies after a restart."
+msgstr "Apágala si la pantalla muestra basura al arrancar. Aplica al reiniciar."

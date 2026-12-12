@@ -8,7 +8,7 @@ Status: phase 1 done and in daily use on the device. Home, Network (Wi-Fi, Ether
 sound, System (time, keyboard, password, interfaces, boot), power, the app launcher (terminal, calculator,
 clock, calendar, notes, monitor, music and video players) and a screen blanker. It draws on KMS at 640x480
 through the GPU and works with the keyboard, the D-pad and game buttons, and the touch panel.
-Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in, plus Updates (check, review and install system updates; the upgrade runs as its own systemd unit, so it finishes even if the UI restarts) Services (start, stop, restart, enable at boot, with details and the journal) a System log (the journal by view: this boot, warnings, errors, kernel, the previous boot, one program; read-only) and Bluetooth (search, pair, connect, forget; flatline is its own BlueZ pairing agent and the adapter is pairable only while a search runs; no Bluetooth audio yet). Next: the rest of phase 2 (hotspot, EEPROM) and phase 3 (a minimal Wayland desktop).
+Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in, plus Updates (check, review and install system updates; the upgrade runs as its own systemd unit, so it finishes even if the UI restarts) Services (start, stop, restart, enable at boot, with details and the journal) a System log (the journal by view: this boot, warnings, errors, kernel, the previous boot, one program; read-only) Bluetooth (search, pair, connect, forget; flatline is its own BlueZ pairing agent and the adapter is pairable only while a search runs; no Bluetooth audio yet), a Wi-Fi hotspot (Network › Hotspot: WPA2 on 2.4 GHz with a generated password; it takes the Wi-Fi off its network, and says so first) and Waveshare's two EEPROM fixes in System › Settings. That completes phase 2; next is phase 3 (a minimal Wayland desktop) and phase 3 (a minimal Wayland desktop).
 
 ## Screenshots
 
@@ -24,6 +24,7 @@ Rendered by `scripts/screenshots.sh` from the self-test, with mock data.
 | ![Upgrade log](docs/screenshots/updates-done.png) | ![Services](docs/screenshots/services.png) | ![Service details](docs/screenshots/services-details.png) |
 | ![System log](docs/screenshots/log.png) | ![Log views](docs/screenshots/log-filter.png) | ![Log entry](docs/screenshots/log-details.png) |
 | ![Bluetooth](docs/screenshots/bluetooth.png) | ![Numeric comparison](docs/screenshots/bluetooth-confirm.png) | ![Keyboard passkey](docs/screenshots/bluetooth-passkey.png) |
+| ![Hotspot](docs/screenshots/network-hotspot.png) | ![Hotspot warning](docs/screenshots/network-hotspot-confirm.png) | ![EEPROM fix](docs/screenshots/system-eeprom.png) |
 
 ## Layout
 
@@ -32,7 +33,7 @@ Rendered by `scripts/screenshots.sh` from the self-test, with mock data.
 | `flatline-core` | Focus navigation, session exit codes, the `SystemBackend` trait (`LinuxBackend`, `MockBackend`) | unit-tested |
 | `flatline-home` | The home screen, in [Slint](https://slint.dev). Runs in a window (winit) or straight on KMS (`linuxkms`) | phases 1–2, in daily use |
 | `flatline-session` | Supervisor: runs home, starts the desktop when home asks, hands tty1 back otherwise | in use |
-| `flatline-helper` | Root helper with a closed list of operations (settings, disk checks, apt, services); protected units are refused by the helper itself | in use, unit-tested |
+| `flatline-helper` | Root helper with a closed list of operations (settings, disk checks, apt, services, two EEPROM keys); protected units are refused by the helper itself | in use, unit-tested |
 | `flatline-wm` | Minimal Wayland compositor | skeleton |
 
 `packaging/flatline.service` runs the session on tty1 instead of the console login. The package installs

@@ -158,6 +158,65 @@ pub fn device_state_label(state: u32) -> &'static str {
     }
 }
 
+/// NetworkManager's id for the access point flatline creates (Network › Hotspot).
+pub const HOTSPOT_ID: &str = "flatline-hotspot";
+pub const HOTSPOT_PASSWORD_LEN: usize = 12;
+/// dnsmasq's leases for the shared connection on wlan0 (NetworkManager writes it).
+pub const HOTSPOT_LEASES: &str = "/var/lib/NetworkManager/dnsmasq-wlan0.leases";
+
+/// What Network › Hotspot shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hotspot {
+    /// The connection exists (it is created the first time it is turned on).
+    pub exists: bool,
+    pub active: bool,
+    pub ssid: String,
+    /// None when it does not exist yet or NetworkManager would not give the secret.
+    pub password: Option<String>,
+    /// Devices with a DHCP lease, when the leases file can be read.
+    pub clients: Option<usize>,
+    /// The device's address on the hotspot network while it is on.
+    pub address: Option<String>,
+}
+
+/// "PocketTerm-" and the last 4 hex digits of the Wi-Fi MAC: stable, and tells two devices apart.
+pub fn hotspot_ssid(mac: &str) -> String {
+    let hex: String = mac.chars().filter(char::is_ascii_hexdigit).collect();
+    let tail = &hex[hex.len().saturating_sub(4)..];
+    format!("PocketTerm-{}", tail.to_uppercase())
+}
+
+/// Letters and digits that cannot be misread for each other (no 0/O, 1/l/I).
+const PASSWORD_ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// A password from random bytes, without modulo bias (bytes past the last whole multiple of the
+/// alphabet are skipped). Shorter than wanted only if `random` runs out; give it plenty.
+pub fn hotspot_password(random: &[u8]) -> String {
+    let n = PASSWORD_ALPHABET.len();
+    let limit = 256 - 256 % n;
+    random
+        .iter()
+        .filter(|&&b| (b as usize) < limit)
+        .take(HOTSPOT_PASSWORD_LEN)
+        .map(|&b| PASSWORD_ALPHABET[b as usize % n] as char)
+        .collect()
+}
+
+/// Leases that have not expired (dnsmasq: "<expiry> <mac> <ip> <name> <client-id>", 0 = never).
+pub fn count_leases(text: &str, now_secs: u64) -> usize {
+    text.lines()
+        .filter_map(|l| l.split_whitespace().next()?.parse::<u64>().ok())
+        .filter(|&expiry| expiry == 0 || expiry > now_secs)
+        .count()
+}
+
+fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut buf = vec![0u8; n];
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).map_err(|e| format!("/dev/urandom: {e}"))?;
+    Ok(buf)
+}
+
 pub use linux::NetworkManager;
 
 // Builds everywhere (zbus is pure Rust); only works where there is a system bus with NetworkManager.
@@ -443,6 +502,126 @@ mod linux {
             result
         }
 
+        /// The hotspot's saved connection, found by its id.
+        fn hotspot_conn(&self) -> Result<Option<OwnedObjectPath>, String> {
+            let settings = self.proxy(SETTINGS_PATH, SETTINGS)?;
+            let paths: Vec<OwnedObjectPath> = settings.call("ListConnections", &()).map_err(err)?;
+            for path in paths {
+                let s: Settings = self.proxy(path.as_str(), CONNECTION)?.call("GetSettings", &()).map_err(err)?;
+                let id: Option<String> = s.get("connection").and_then(|c| c.get("id")).and_then(|v| v.try_clone().ok()?.try_into().ok());
+                if id.as_deref() == Some(HOTSPOT_ID) {
+                    return Ok(Some(path));
+                }
+            }
+            Ok(None)
+        }
+
+        /// The active-connection object of `conn`, if it is up (or coming up).
+        fn active_of(&self, conn: &OwnedObjectPath) -> Result<Option<OwnedObjectPath>, String> {
+            let actives: Vec<OwnedObjectPath> = self.proxy(NM_PATH, NM)?.get_property("ActiveConnections").map_err(err)?;
+            for a in actives {
+                let c: Result<OwnedObjectPath, _> = self.proxy(a.as_str(), ACTIVE).and_then(|p| p.get_property("Connection").map_err(err));
+                if c.as_ref() == Ok(conn) {
+                    return Ok(Some(a));
+                }
+            }
+            Ok(None)
+        }
+
+        fn wifi_mac(&self) -> Result<String, String> {
+            let dev = self.wifi_device()?;
+            self.proxy(dev.as_str(), DEVICE)?.get_property("HwAddress").map_err(err)
+        }
+
+        fn create_hotspot(&self) -> Result<OwnedObjectPath, String> {
+            let ssid = hotspot_ssid(&self.wifi_mac()?);
+            let password = hotspot_password(&random_bytes(128)?);
+            if password.len() != HOTSPOT_PASSWORD_LEN {
+                return Err("could not make a hotspot password".into());
+            }
+            let mut conn: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+            conn.insert(
+                "connection",
+                HashMap::from([("id", Value::from(HOTSPOT_ID)), ("type", Value::from("802-11-wireless")), ("autoconnect", Value::from(false))]),
+            );
+            conn.insert(
+                "802-11-wireless",
+                HashMap::from([("ssid", Value::from(ssid.as_bytes().to_vec())), ("mode", Value::from("ap")), ("band", Value::from("bg"))]),
+            );
+            conn.insert(
+                "802-11-wireless-security",
+                HashMap::from([
+                    ("key-mgmt", Value::from("wpa-psk")),
+                    ("psk", Value::from(password.as_str())),
+                    ("proto", Value::from(vec!["rsn"])),
+                    ("pairwise", Value::from(vec!["ccmp"])),
+                    ("group", Value::from(vec!["ccmp"])),
+                ]),
+            );
+            conn.insert("ipv4", HashMap::from([("method", Value::from("shared"))]));
+            conn.insert("ipv6", HashMap::from([("method", Value::from("ignore"))]));
+            self.proxy(SETTINGS_PATH, SETTINGS)?.call("AddConnection", &(conn,)).map_err(err)
+        }
+
+        pub fn hotspot(&self) -> Result<Hotspot, String> {
+            let Some(conn) = self.hotspot_conn()? else {
+                return Ok(Hotspot { ssid: hotspot_ssid(&self.wifi_mac()?), ..Hotspot::default() });
+            };
+            let c = self.proxy(conn.as_str(), CONNECTION)?;
+            let s: Settings = c.call("GetSettings", &()).map_err(err)?;
+            let ssid: Vec<u8> = s.get("802-11-wireless").and_then(|w| w.get("ssid")).and_then(|v| v.try_clone().ok()?.try_into().ok()).unwrap_or_default();
+            // Secrets need the session's modify permission; without it the password is just not shown.
+            let secrets: Result<Settings, _> = c.call("GetSecrets", &("802-11-wireless-security",));
+            let password = secrets.ok().and_then(|s| s.get("802-11-wireless-security")?.get("psk")?.try_clone().ok()?.try_into().ok());
+            let active = match self.active_of(&conn)? {
+                Some(a) => self.proxy(a.as_str(), ACTIVE)?.get_property::<u32>("State").map_err(err)? == 2,
+                None => false,
+            };
+            let (clients, address) = if active {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                let leases = std::fs::read_to_string(HOTSPOT_LEASES).ok().map(|t| count_leases(&t, now));
+                let dev = self.wifi_device()?;
+                (leases, self.ip4(dev.as_str()).ok().and_then(|(a, _, _)| a.into_iter().next()))
+            } else {
+                (None, None)
+            };
+            Ok(Hotspot { exists: true, active, ssid: String::from_utf8_lossy(&ssid).into_owned(), password, clients, address })
+        }
+
+        /// Up (creating it the first time) or down. Up takes wlan0 off any Wi-Fi network.
+        pub fn set_hotspot(&self, on: bool) -> Result<(), String> {
+            let conn = self.hotspot_conn()?;
+            if !on {
+                let Some(conn) = conn else { return Ok(()) };
+                if let Some(a) = self.active_of(&conn)? {
+                    self.proxy(NM_PATH, NM)?.call::<_, _, ()>("DeactivateConnection", &(&a,)).map_err(err)?;
+                }
+                return Ok(());
+            }
+            let conn = match conn {
+                Some(c) => c,
+                None => self.create_hotspot()?,
+            };
+            let dev = self.wifi_device()?;
+            let root = OwnedObjectPath::try_from("/").unwrap();
+            let active: OwnedObjectPath = self.proxy(NM_PATH, NM)?.call("ActivateConnection", &(&conn, &dev, &root)).map_err(err)?;
+            self.wait_activated(active.as_str(), dev.as_str()).map_err(|e| match e {
+                ConnectError::NeedsPassword => "the access point would not start (secrets)".to_owned(),
+                ConnectError::Other(e) => e,
+            })
+        }
+
+        /// A new password: the connection is made again (only while it is off).
+        pub fn new_hotspot_password(&self) -> Result<(), String> {
+            if let Some(conn) = self.hotspot_conn()? {
+                if self.active_of(&conn)?.is_some() {
+                    return Err("turn the hotspot off first".into());
+                }
+                self.proxy(conn.as_str(), CONNECTION)?.call::<_, _, ()>("Delete", &()).map_err(err)?;
+            }
+            self.create_hotspot().map(|_| ())
+        }
+
         fn wait_activated(&self, active: &str, dev: &str) -> Result<(), ConnectError> {
             let deadline = Instant::now() + Duration::from_secs(40);
             let device = self.proxy(dev, DEVICE).map_err(ConnectError::Other)?;
@@ -481,6 +660,29 @@ mod tests {
             active,
             mixed_security: false,
         }
+    }
+
+    #[test]
+    fn hotspot_names_and_passwords() {
+        assert_eq!(hotspot_ssid("2c:cf:67:00:ab:cd"), "PocketTerm-ABCD");
+        assert_eq!(hotspot_ssid(""), "PocketTerm-");
+        let all: Vec<u8> = (0..=255).cycle().take(1024).map(|b: u16| b as u8).collect();
+        let p = hotspot_password(&all);
+        assert_eq!(p.len(), HOTSPOT_PASSWORD_LEN);
+        assert!(p.bytes().all(|c| PASSWORD_ALPHABET.contains(&c)));
+        assert!(!p.contains(['0', 'O', '1', 'l', 'I']));
+        // bytes past the last whole multiple of the alphabet are skipped, not folded in
+        let n = PASSWORD_ALPHABET.len() as u8;
+        let limit = 256 - 256 % PASSWORD_ALPHABET.len();
+        assert_eq!(hotspot_password(&[limit as u8, 255, 0]), "a");
+        assert!(limit > n as usize);
+    }
+
+    #[test]
+    fn leases_that_count() {
+        let t = "1797110000 aa:bb:cc:dd:ee:01 10.42.0.23 phone *\n1797000000 aa:bb:cc:dd:ee:02 10.42.0.24 old *\n0 aa:bb:cc:dd:ee:03 10.42.0.25 * *\n";
+        assert_eq!(count_leases(t, 1797100000), 2);
+        assert_eq!(count_leases("", 0), 0);
     }
 
     #[test]

@@ -131,6 +131,12 @@ pub trait SystemBackend: Send + Sync {
     /// Returns how many saved connections were deleted.
     fn wifi_forget(&self, ssid: &str) -> Result<usize, String>;
     fn wifi_connect(&self, ssid: &str, password: Option<&str>, hidden: bool) -> Result<(), ConnectError>;
+    /// Network › Hotspot (NetworkManager access point on wlan0).
+    fn hotspot(&self) -> Result<net::Hotspot, String>;
+    /// Up (created the first time) or down. Up takes wlan0 off the Wi-Fi network it was on.
+    fn set_hotspot(&self, on: bool) -> Result<(), String>;
+    /// Make the hotspot again with a new password; refused while it is on.
+    fn new_hotspot_password(&self) -> Result<(), String>;
     /// SSH server state, e.g. "active", "inactive".
     fn ssh_state(&self) -> String;
 
@@ -193,6 +199,15 @@ impl SystemBackend for LinuxBackend {
     fn wifi_connect(&self, ssid: &str, password: Option<&str>, hidden: bool) -> Result<(), ConnectError> {
         net::NetworkManager::connect().map_err(ConnectError::Other)?.connect_wifi(ssid, password, hidden)
     }
+    fn hotspot(&self) -> Result<net::Hotspot, String> {
+        net::NetworkManager::connect()?.hotspot()
+    }
+    fn set_hotspot(&self, on: bool) -> Result<(), String> {
+        net::NetworkManager::connect()?.set_hotspot(on)
+    }
+    fn new_hotspot_password(&self) -> Result<(), String> {
+        net::NetworkManager::connect()?.new_hotspot_password()
+    }
     fn ssh_state(&self) -> String {
         systemd_unit_state("ssh.service").unwrap_or_else(|e| format!("unknown ({e})"))
     }
@@ -206,7 +221,10 @@ impl SystemBackend for LinuxBackend {
         system::about(hw.as_deref())
     }
     fn settings(&self) -> system::Settings {
-        system::read_settings()
+        let mut s = system::read_settings();
+        // vcgencmd (behind rpi-eeprom-config) needs root: ask the helper
+        s.eeprom = self.helper("eeprom-get", serde_json::json!({})).ok().map(|c| flatline_helper::eeprom_flags(&c));
+        s
     }
     fn monitor(&self) -> system::Monitor {
         system::monitor_sample()
@@ -236,6 +254,7 @@ fn systemd_unit_state(unit: &str) -> Result<String, String> {
 pub struct MockBackend {
     wifi: Mutex<(bool, Vec<WifiNetwork>)>,
     settings: Mutex<system::Settings>,
+    hotspot: Mutex<net::Hotspot>,
 }
 
 impl Default for MockBackend {
@@ -259,6 +278,7 @@ impl Default for MockBackend {
                     n("Coffee Shop", 22, "Open", false, false),
                 ],
             )),
+            hotspot: Mutex::new(net::Hotspot { ssid: net::hotspot_ssid("2c:cf:67:00:00:02"), ..net::Hotspot::default() }),
             settings: Mutex::new(system::Settings {
                 timezone: "America/Mexico_City".into(),
                 ntp: true,
@@ -271,6 +291,7 @@ impl Default for MockBackend {
                 ssh: true,
                 console_font: "8x16".into(),
                 fan: "cool".into(),
+                eeprom: Some((false, false)),
             }),
         }
     }
@@ -349,6 +370,34 @@ impl SystemBackend for MockBackend {
         w.1[i].saved = true;
         Ok(())
     }
+    fn hotspot(&self) -> Result<net::Hotspot, String> {
+        Ok(self.hotspot.lock().unwrap().clone())
+    }
+    fn set_hotspot(&self, on: bool) -> Result<(), String> {
+        let mut h = self.hotspot.lock().unwrap();
+        if on && !h.exists {
+            h.exists = true;
+            h.password = Some("mock-pass-1".into());
+        }
+        h.active = on;
+        h.clients = on.then_some(1);
+        h.address = on.then(|| "10.42.0.1/24".to_owned());
+        // one radio: the access point takes wlan0 off the network it was on, and back after
+        let mut w = self.wifi.lock().unwrap();
+        for n in w.1.iter_mut() {
+            n.active = !on && n.ssid == "HomeNet";
+        }
+        Ok(())
+    }
+    fn new_hotspot_password(&self) -> Result<(), String> {
+        let mut h = self.hotspot.lock().unwrap();
+        if h.active {
+            return Err("turn the hotspot off first".into());
+        }
+        h.exists = true;
+        h.password = Some(if h.password.as_deref() == Some("mock-pass-1") { "mock-pass-2" } else { "mock-pass-1" }.into());
+        Ok(())
+    }
     fn ssh_state(&self) -> String {
         "active".into()
     }
@@ -382,6 +431,11 @@ impl SystemBackend for MockBackend {
             "set-ssh" => s.ssh = b("enabled"),
             "set-console-font" => s.console_font = t("size"),
             "set-fan-curve" => s.fan = t("preset"),
+            "eeprom-set" => {
+                let (psu, net) = s.eeprom.unwrap_or_default();
+                s.eeprom = Some(if t("key") == "psu-5a" { (b("on"), net) } else { (psu, b("on")) });
+                return Ok("EEPROM change staged: restart to apply".into());
+            }
             "set-interface" => match t("name").as_str() {
                 "i2c" => s.i2c = b("enabled"),
                 "spi" => s.spi = b("enabled"),

@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
+use flatline_core::net::Hotspot;
 use flatline_core::{ConnectError, Details, NetStatus, SystemBackend, WifiNetwork};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
-use crate::{DetailLine, HomeWindow, WifiRow};
+use crate::{DetailLine, HomeWindow, MenuItem, WifiRow};
 
 type Job = Box<dyn FnOnce(&dyn SystemBackend) + Send>;
 
@@ -95,6 +96,22 @@ fn device_details(hostname: &str, st: &NetStatus, ssh: &str) -> Details {
     ]
 }
 
+/// Network › Hotspot. Values go through `say` too: the fixed ones are translation keys.
+fn hotspot_details(h: &Hotspot, ethernet_up: bool) -> Details {
+    let mut d = vec![
+        ("State".into(), if h.active { "hotspot-state-on" } else { "hotspot-state-off" }.into()),
+        ("Name".into(), h.ssid.clone()),
+        ("Password".into(), h.password.clone().unwrap_or_else(|| if h.exists { "hotspot-pw-hidden" } else { "hotspot-pw-later" }.into())),
+        ("Band".into(), "2.4 GHz".into()),
+    ];
+    if h.active {
+        d.push(("Address".into(), h.address.clone().unwrap_or_else(|| "-".into())));
+        d.push(("Devices".into(), h.clients.map(|n| n.to_string()).unwrap_or_else(|| "-".into())));
+    }
+    d.push(("Internet for devices".into(), if ethernet_up { "Ethernet".into() } else { "hotspot-no-uplink".into() }));
+    d
+}
+
 /// Read everything the screen shows and put it on the window.
 pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
     let weak = weak.clone();
@@ -103,6 +120,7 @@ pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
         let status = b.net_status();
         let networks = if full { Some(b.wifi_networks()) } else { None };
         let ssh = if full { b.ssh_state() } else { String::new() };
+        let hotspot = if full { Some(b.hotspot()) } else { None };
         let _ = weak.upgrade_in_event_loop(move |w| {
             match &status {
                 Ok(st) => {
@@ -111,6 +129,14 @@ pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
                     if full {
                         w.set_ethernet_lines(lines(&w, &ethernet_details(st)));
                         w.set_device_lines(lines(&w, &device_details(&hostname, st, &ssh)));
+                    }
+                    match &hotspot {
+                        Some(Ok(h)) => {
+                            w.set_hotspot_on(h.active);
+                            w.set_hotspot_lines(lines(&w, &hotspot_details(h, st.ethernet_ip4.is_some())));
+                        }
+                        Some(Err(e)) => eprintln!("flatline-home: hotspot: {e}"),
+                        None => {}
                     }
                 }
                 Err(e) => {
@@ -131,6 +157,16 @@ pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
             }
         });
     });
+}
+
+/// The Wi-Fi network wlan0 is on now, for the hotspot warning ("-" when none).
+fn status_ssid(w: &HomeWindow) -> String {
+    let nets = w.get_networks();
+    (0..slint::Model::row_count(&nets))
+        .filter_map(|i| slint::Model::row_data(&nets, i))
+        .find(|n| n.active)
+        .map(|n| n.ssid.to_string())
+        .unwrap_or_else(|| "-".into())
 }
 
 fn busy(weak: &Weak<HomeWindow>, key: &'static str, arg: String) {
@@ -200,6 +236,69 @@ pub fn wire(window: &HomeWindow, worker: &Worker) -> Rc<Timer> {
     }
 
     window.on_net_tab_changed(|_| {});
+    // Hotspot: turning it on takes wlan0 off the Wi-Fi network, so it asks first (Cancel focused).
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_hotspot_toggle(move || {
+            let Some(w) = weak.upgrade() else { return };
+            if w.get_hotspot_on() {
+                let weak2 = weak.clone();
+                worker.run(move |b| {
+                    busy(&weak2, "hotspot-stopping", String::new());
+                    match b.set_hotspot(false) {
+                        // NetworkManager goes back to the saved network on its own
+                        Ok(()) => busy(&weak2, "", String::new()),
+                        Err(e) => fail(&weak2, e),
+                    }
+                });
+                refresh(&worker, &weak, true);
+                return;
+            }
+            let network = status_ssid(&w);
+            let items = vec![
+                MenuItem { id: "hotspot-on".into(), label: w.invoke_say("Turn on".into(), "".into()), danger: true },
+                MenuItem { id: "cancel".into(), label: w.invoke_say("Cancel".into(), "".into()), danger: false },
+            ];
+            w.set_choice_heading(w.invoke_say("hotspot-confirm".into(), "".into()));
+            w.set_choice_detail(w.invoke_say("hotspot-confirm-detail".into(), network.into()));
+            w.set_choice_items(ModelRc::new(VecModel::from(items)));
+            w.set_choice_current(1);
+            crate::choice_owner("network");
+            w.invoke_open_overlay("choice".into());
+        });
+    }
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        crate::on_choice("network", move |choice| {
+            if choice != "hotspot-on" {
+                return;
+            }
+            let weak2 = weak.clone();
+            eprintln!("flatline-home: hotspot on");
+            worker.run(move |b| {
+                busy(&weak2, "hotspot-starting", String::new());
+                match b.set_hotspot(true) {
+                    Ok(()) => busy(&weak2, "", String::new()),
+                    Err(e) => fail(&weak2, e),
+                }
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_hotspot_new_password(move || {
+            let weak2 = weak.clone();
+            worker.run(move |b| {
+                busy(&weak2, "hotspot-new-pw", String::new());
+                match b.new_hotspot_password() {
+                    Ok(()) => busy(&weak2, "", String::new()),
+                    Err(e) => fail(&weak2, e),
+                }
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
 
     {
         let (worker, weak) = (worker.clone(), weak.clone());

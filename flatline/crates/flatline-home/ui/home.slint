@@ -218,6 +218,8 @@ export component HomeWindow inherits Window {
     callback settings-tab-changed(int);
     // A picker for a "choice" row: Rust fills it and opens overlay "choice".
     in property <string> choice-heading;
+    // optional second line under the heading (wraps): what the choice will do
+    in property <string> choice-detail;
     in property <[MenuItem]> choice-items;
     in-out property <int> choice-current;
     callback choice-picked(string);
@@ -238,6 +240,8 @@ export component HomeWindow inherits Window {
     in property <string> net-error;
     in property <[DetailLine]> ethernet-lines;
     in property <[DetailLine]> device-lines;
+    in property <[DetailLine]> hotspot-lines;
+    in property <bool> hotspot-on;
     in property <string> details-heading;
     in property <[DetailLine]> details-lines;
     in property <string> password-error;
@@ -246,6 +250,8 @@ export component HomeWindow inherits Window {
     in-out property <WifiRow> forget-target;
     callback screen-changed(string);
     callback net-tab-changed(int);
+    callback net-hotspot-toggle();
+    callback net-hotspot-new-password();
     callback net-toggle-wifi();
     callback net-scan();
     callback net-connect(WifiRow);
@@ -620,6 +626,32 @@ export component HomeWindow inherits Window {
         if (key == "bt-confirm-forget") { return @tr("Forget {}? It will need pairing again.", arg); }
         if (key == "bt-forgetting") { return @tr("Forgetting {}...", arg); }
         if (key == "bt-forgot") { return @tr("{} forgotten", arg); }
+        if (key == "USB power (after restart)") { return @tr("USB power (after restart)"); }
+        if (key == "Net install (after restart)") { return @tr("Net install (after restart)"); }
+        if (key == "5 A supply") { return @tr("5 A supply"); }
+        if (key == "standard") { return @tr("standard"); }
+        if (key == "Bootloader EEPROM") { return @tr("Bootloader EEPROM"); }
+        if (key == "not readable") { return @tr("not readable"); }
+        if (key == "USB power") { return @tr("USB power"); }
+        if (key == "Boot network install") { return @tr("Boot network install"); }
+        if (key == "5 A supply: full USB power") { return @tr("5 A supply: full USB power"); }
+        if (key == "eeprom-psu-help") { return @tr("Only with a 5 A supply, if the Pi warns it cannot give 5 A to USB. Applies after a restart."); }
+        if (key == "eeprom-net-help") { return @tr("Turn it off if the screen shows garbage while booting. Applies after a restart."); }
+        if (key == "Hotspot") { return @tr("Hotspot"); }
+        if (key == "hotspot-state-on") { return @tr("on"); }
+        if (key == "hotspot-state-off") { return @tr("off"); }
+        if (key == "Band") { return @tr("Band"); }
+        if (key == "Devices") { return @tr("Devices"); }
+        if (key == "Internet for devices") { return @tr("Internet for devices"); }
+        if (key == "hotspot-pw-later") { return @tr("made when first turned on"); }
+        if (key == "hotspot-pw-hidden") { return @tr("(NetworkManager did not share it)"); }
+        if (key == "hotspot-no-uplink") { return @tr("none: only this PocketTerm"); }
+        if (key == "hotspot-confirm") { return @tr("Turn on the hotspot?"); }
+        if (key == "hotspot-confirm-detail") { return @tr("Wi-Fi ({}) disconnects and SSH over Wi-Fi drops until you turn it off.", arg); }
+        if (key == "Turn on") { return @tr("Turn on"); }
+        if (key == "hotspot-starting") { return @tr("Starting the hotspot..."); }
+        if (key == "hotspot-stopping") { return @tr("Stopping the hotspot..."); }
+        if (key == "hotspot-new-pw") { return @tr("New hotspot password..."); }
         if (key == "log-latest") { return @tr("latest {}", arg); }
         if (key == "log-refreshed") { return @tr("Log refreshed"); }
         if (key == "log-no-previous") { return @tr("No previous boot in the journal"); }
@@ -886,8 +918,16 @@ export component HomeWindow inherits Window {
         error-text: root.net-error;
         ethernet-lines: root.ethernet-lines;
         device-lines: root.device-lines;
+        hotspot-lines: root.hotspot-lines;
+        hotspot-on: root.hotspot-on;
         tab-changed(t) => {
             root.net-tab-changed(t);
+        }
+        hotspot-toggle => {
+            root.net-hotspot-toggle();
+        }
+        hotspot-new-password => {
+            root.net-hotspot-new-password();
         }
         toggle-wifi => {
             root.net-toggle-wifi();
@@ -1111,6 +1151,7 @@ export component HomeWindow inherits Window {
         width: root.width;
         height: root.height;
         heading: root.choice-heading;
+        detail: root.choice-detail;
         items: root.choice-items;
         chosen(id) => {
             root.open-overlay("");

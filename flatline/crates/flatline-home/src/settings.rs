@@ -38,7 +38,7 @@ fn system_rows(w: &HomeWindow, s: &Settings) -> Vec<SettingRow> {
         "P" => row(w, "password", "Password", "set (change it with passwd)", "info", false),
         _ => row(w, "password", "Password", "not set", "action", false),
     };
-    vec![
+    let mut rows = vec![
         row(w, "timezone", "Time zone", &s.timezone, "choice", false),
         row(w, "ntp", "Network time", "", "toggle", s.ntp),
         row(w, "keyboard", "Keyboard", keyboard_label(&s.keyboard), "choice", false),
@@ -50,10 +50,22 @@ fn system_rows(w: &HomeWindow, s: &Settings) -> Vec<SettingRow> {
             row(w, "fan", "Fan curve", &s.fan, "choice", false)
         },
         row(w, "ssh", "SSH server", if s.ssh { "on" } else { "off" }, "choice", false),
+    ];
+    // Waveshare's two EEPROM fixes (Pi 5 bootloader), staged for the next boot by the helper
+    match s.eeprom {
+        Some((psu, no_net)) => {
+            rows.push(row(w, "eeprom-psu", "USB power (after restart)", if psu { "5 A supply" } else { "standard" }, "choice", false));
+            rows.push(row(w, "eeprom-net", "Net install (after restart)", if no_net { "off" } else { "standard" }, "choice", false));
+        }
+        None => rows.push(row(w, "", "Bootloader EEPROM", "not readable", "info", false)),
+    }
+    rows.extend([
+
         row(w, "i2c", "I2C (after restart)", "", "toggle", s.i2c),
         row(w, "spi", "SPI (after restart)", "", "toggle", s.spi),
         row(w, "serial", "Serial port (after restart)", "", "toggle", s.serial),
-    ]
+    ]);
+    rows
 }
 
 fn diagnostics_rows(w: &HomeWindow) -> Vec<SettingRow> {
@@ -152,8 +164,10 @@ fn choices(w: &HomeWindow, heading: &str, items: Vec<(String, String)>, current:
     let mut menu: Vec<MenuItem> = items.into_iter().map(|(id, label)| MenuItem { id: id.into(), label: label.into(), danger: false }).collect();
     menu.push(MenuItem { id: "cancel".into(), label: tr(w, "Cancel"), danger: false });
     w.set_choice_heading(tr(w, heading));
+    w.set_choice_detail("".into());
     w.set_choice_items(ModelRc::new(VecModel::from(menu)));
     w.set_choice_current(index as i32);
+    crate::choice_owner("settings");
     w.invoke_open_overlay("choice".into());
 }
 
@@ -231,6 +245,16 @@ pub fn wire(window: &HomeWindow, worker: &Worker) {
                         .collect(),
                     &s.fan,
                 ),
+                "eeprom-psu" => {
+                    let psu = s.eeprom.is_some_and(|e| e.0);
+                    choices(&w, "USB power", vec![("on".into(), tr(&w, "5 A supply: full USB power").into()), ("off".into(), tr(&w, "standard").into())], if psu { "on" } else { "off" });
+                    w.set_choice_detail(tr(&w, "eeprom-psu-help"));
+                }
+                "eeprom-net" => {
+                    let off = s.eeprom.is_some_and(|e| e.1);
+                    choices(&w, "Boot network install", vec![("off".into(), tr(&w, "off").into()), ("on".into(), tr(&w, "standard").into())], if off { "off" } else { "on" });
+                    w.set_choice_detail(tr(&w, "eeprom-net-help"));
+                }
                 "font" => choices(&w, "Console font", CONSOLE_FONTS.iter().map(|(f, c)| (f.to_string(), format!("{f}  ({c})"))).collect(), &s.console_font),
                 "ntp" => apply(&worker, &weak, &last, "set-ntp", flip(r.on)),
                 "i2c" | "spi" | "serial" => {
@@ -279,7 +303,7 @@ pub fn wire(window: &HomeWindow, worker: &Worker) {
 
     {
         let (worker, weak, picking, last) = (worker.clone(), weak.clone(), picking.clone(), last.clone());
-        window.on_choice_picked(move |choice| {
+        crate::on_choice("settings", move |choice| {
             let choice = choice.to_string();
             let mut l = last.lock().unwrap();
             match picking.borrow().as_str() {
@@ -304,6 +328,10 @@ pub fn wire(window: &HomeWindow, worker: &Worker) {
                 "fan" => {
                     l.fan = choice.clone();
                     apply(&worker, &weak, &last, "set-fan-curve", json!({ "preset": choice }));
+                }
+                "eeprom-psu" | "eeprom-net" => {
+                    let (key, on) = if picking.borrow().as_str() == "eeprom-psu" { ("psu-5a", choice == "on") } else { ("no-netinstall", choice == "off") };
+                    apply(&worker, &weak, &last, "eeprom-set", json!({ "key": key, "on": on }));
                 }
                 "font" => {
                     l.console_font = choice.clone();

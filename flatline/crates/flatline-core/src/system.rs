@@ -27,6 +27,9 @@ pub struct Settings {
     pub console_font: String,
     /// Fan curve preset id (flatline_helper::FAN_PRESETS), "custom", or "" without a fan zone.
     pub fan: String,
+    /// Waveshare's EEPROM fixes (psu-5a, no-netinstall) as the bootloader config has them; None
+    /// when it could not be read (no helper, or not a Pi 5).
+    pub eeprom: Option<(bool, bool)>,
 }
 
 /// Fan curve presets (id, stages in millidegrees), shared with flatline-helper.
@@ -206,6 +209,8 @@ pub fn read_settings() -> Settings {
         ssh: output("/usr/bin/systemctl", &["is-active", "ssh.service"]).is_some_and(|v| v == "active"),
         console_font: font,
         fan: fan_curve(std::path::Path::new("/sys/class/thermal/thermal_zone0")),
+        // filled by LinuxBackend::settings through the helper
+        eeprom: None,
     }
 }
 
