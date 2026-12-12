@@ -41,6 +41,35 @@ pub enum Op {
     DiskReadTest(String),
     /// Read-only filesystem check of an unmounted partition (or unpartitioned disk).
     FsCheck(String),
+    /// apt-get update.
+    AptRefresh,
+    /// Start the package upgrade as the transient unit APT_UNIT (it outlives the UI).
+    AptUpgrade,
+    /// systemctl start/stop/restart/enable/disable of a validated, unprotected service.
+    Service { name: String, action: &'static str },
+}
+
+/// The transient unit that runs an upgrade; the UI follows it with systemctl show and journalctl.
+pub const APT_UNIT: &str = "flatline-apt-upgrade.service";
+pub const APT_REFRESH_SECS: u64 = 300;
+pub const SERVICE_SECS: u64 = 100;
+pub const SERVICE_ACTIONS: [&str; 5] = ["start", "stop", "restart", "enable", "disable"];
+
+/// Services the UI must not stop or disable: the UI itself, its helper and keys, the bus, systemd's
+/// own units, the rescue console and the network. The helper refuses them whatever the client says.
+pub fn protected_service(name: &str) -> bool {
+    const EXACT: [&str; 6] = ["flatline.service", "flatline-helper.service", "pocketterm-keys.service", "getty@tty1.service", "NetworkManager.service", APT_UNIT];
+    EXACT.contains(&name) || ["dbus", "systemd-", "user@", "user-runtime-dir@"].iter().any(|p| name.starts_with(p))
+}
+
+/// A unit name of the shape systemd uses for services; existence is checked when running.
+pub fn valid_service_name(name: &str) -> bool {
+    name.len() <= 128
+        && name.len() > ".service".len()
+        && name.ends_with(".service")
+        && !name.starts_with('-')
+        && !name.starts_with('.')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"@._:-".contains(&b))
 }
 
 /// Fan curve presets: id and the four fan stages in millidegrees C. Speeds stay FAN_SPEEDS.
@@ -119,6 +148,9 @@ impl Op {
             Op::DiskHealth(_) => "disk-health",
             Op::DiskReadTest(_) => "disk-read-test",
             Op::FsCheck(_) => "fs-check",
+            Op::AptRefresh => "apt-refresh",
+            Op::AptUpgrade => "apt-upgrade",
+            Op::Service { .. } => "service",
         }
     }
 }
@@ -263,6 +295,8 @@ pub fn client_timeout(op: &str) -> Duration {
     match op {
         "fs-check" => Duration::from_secs(FS_CHECK_SECS + 60),
         "disk-health" | "disk-read-test" => Duration::from_secs(DISK_SECS + 30),
+        "apt-refresh" => Duration::from_secs(APT_REFRESH_SECS + 40),
+        "service" => Duration::from_secs(SERVICE_SECS + 20),
         _ => Duration::from_secs(60),
     }
 }
@@ -355,6 +389,27 @@ pub fn parse(line: &str, roots: &Roots) -> Result<Op, String> {
                 "disk-read-test" => Op::DiskReadTest(dev.to_owned()),
                 _ => Op::FsCheck(dev.to_owned()),
             }
+        }
+        "apt-refresh" => {
+            expect_keys(a, &[], &[])?;
+            Op::AptRefresh
+        }
+        "apt-upgrade" => {
+            expect_keys(a, &[], &[])?;
+            Op::AptUpgrade
+        }
+        "service" => {
+            expect_keys(a, &["name", "action"], &[])?;
+            let name = string_arg(a, "name")?;
+            let want = string_arg(a, "action")?;
+            let action = SERVICE_ACTIONS.iter().copied().find(|x| *x == want).ok_or("action: start, stop, restart, enable or disable")?;
+            if !valid_service_name(name) {
+                return Err(format!("name: {name:?} is not a service unit name"));
+            }
+            if protected_service(name) {
+                return Err(format!("{name} is protected: flatline cannot {action} it"));
+            }
+            Op::Service { name: name.to_owned(), action }
         }
         "set-fan-curve" => {
             expect_keys(a, &["preset"], &[])?;
@@ -481,6 +536,71 @@ pub fn execute(op: &Op, user: &str, runner: &mut dyn Runner) -> Result<String, S
             }
             let tool = format!("{} {}", prog.rsplit('/').next().unwrap_or(prog), args[..args.len() - 1].join(" "));
             Ok(serde_json::json!({ "clean": code == 0, "exit": code, "tool": tool.trim(), "output": tail(&format!("{out}\n{err}"), 30) }).to_string())
+        }
+        Op::AptRefresh => {
+            // The helper has no network (PrivateNetwork=yes): apt runs as its own transient unit,
+            // started by systemd, with its output piped back here.
+            let (secs, max) = ((APT_REFRESH_SECS + 20).to_string(), format!("--property=RuntimeMaxSec={APT_REFRESH_SECS}"));
+            let (code, out, err) = runner.run_status(
+                "/usr/bin/timeout",
+                &[&secs, "/usr/bin/systemd-run", "--unit=flatline-apt-refresh", "--wait", "--pipe", "--quiet", "--collect", &max, "/usr/bin/apt-get", "-q", "-o", "DPkg::Lock::Timeout=120", "update"],
+            )?;
+            // apt-get update can exit 0 with indexes it could not fetch: those lines say so.
+            let failed = err.lines().find(|l| l.starts_with("E:") || (l.starts_with("W:") && l.contains("Failed to fetch")));
+            match (code, failed) {
+                (124, _) => Err(format!("apt-get update took more than {APT_REFRESH_SECS} s and was stopped")),
+                (0, None) => Ok(tail(&out, 1)),
+                (_, Some(line)) => Err(line.to_owned()),
+                _ if err.trim().is_empty() => Err(format!("apt-get update failed (exit {code})")),
+                _ => Err(tail(&err, 2)),
+            }
+        }
+        Op::AptUpgrade => {
+            let (_, state, _) = runner.run_status("/usr/bin/systemctl", &["show", APT_UNIT, "-p", "ActiveState", "-p", "SubState"])?;
+            let prop = |k: &str| state.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('='))).unwrap_or("").to_owned();
+            let (active, sub) = (prop("ActiveState"), prop("SubState"));
+            if ["activating", "deactivating", "reloading"].contains(&active.as_str()) || (active == "active" && sub != "exited") {
+                return Err("an upgrade is already running".into());
+            }
+            if active != "inactive" {
+                // the result of an earlier run (remain-after-exit, or failed): clear it
+                let _ = runner.run_status("/usr/bin/systemctl", &["stop", APT_UNIT]);
+                let _ = runner.run_status("/usr/bin/systemctl", &["reset-failed", APT_UNIT]);
+            }
+            runner.run(
+                "/usr/bin/systemd-run",
+                &[
+                    &format!("--unit={APT_UNIT}"),
+                    "--remain-after-exit",
+                    "--property=RuntimeMaxSec=3600",
+                    "--setenv=DEBIAN_FRONTEND=noninteractive",
+                    "--description=flatline package upgrade",
+                    "/usr/bin/apt-get",
+                    "-y",
+                    "-o",
+                    "DPkg::Lock::Timeout=120",
+                    "-o",
+                    "Dpkg::Options::=--force-confdef",
+                    "-o",
+                    "Dpkg::Options::=--force-confold",
+                    "--with-new-pkgs",
+                    "upgrade",
+                ],
+                None,
+            )
+        }
+        Op::Service { name, action } => {
+            let (_, load, _) = runner.run_status("/usr/bin/systemctl", &["show", "-p", "LoadState", "--value", name])?;
+            if load.trim() != "loaded" {
+                return Err(format!("{name} is not a loaded service ({})", load.trim()));
+            }
+            let secs = SERVICE_SECS.to_string();
+            let (code, out, err) = runner.run_status("/usr/bin/timeout", &[&secs, "/usr/bin/systemctl", action, name])?;
+            match code {
+                0 => Ok(tail(&format!("{out}\n{err}"), 2)),
+                124 => Err(format!("{name} did not {action} in {SERVICE_SECS} s")),
+                _ => Err(tail(&err, 2)),
+            }
         }
         Op::SetPassword(pw) => {
             // Only the first password: while the account is locked (L) or has none (NP). Changing an
@@ -646,6 +766,28 @@ mod tests {
         fn run_status(&mut self, program: &str, args: &[&str]) -> Result<(i32, String, String), String> {
             self.0.push(format!("{program} {}", args.join(" ")));
             let cmd = args.join(" ");
+            if program == "/usr/bin/systemctl" && cmd.contains("LoadState") {
+                return Ok((0, if self.1 == "missing" { "not-found\n" } else { "loaded\n" }.into(), String::new()));
+            }
+            if program == "/usr/bin/systemctl" && args[0] == "show" {
+                let st = match self.1 {
+                    "running" => "ActiveState=active\nSubState=running\n",
+                    "done" => "ActiveState=active\nSubState=exited\n",
+                    "failed" => "ActiveState=failed\nSubState=failed\n",
+                    _ => "ActiveState=inactive\nSubState=dead\n",
+                };
+                return Ok((0, st.into(), String::new()));
+            }
+            if program == "/usr/bin/systemctl" || cmd.contains("/usr/bin/systemctl") {
+                return Ok((0, String::new(), String::new()));
+            }
+            if cmd.contains("apt-get") {
+                return Ok(if self.1 == "offline" {
+                    (0, "Reading package lists...".into(), "W: Failed to fetch http://deb.debian.org/debian/dists/trixie/InRelease  Temporary failure resolving 'deb.debian.org'\nW: Some index files failed to download.".into())
+                } else {
+                    (0, "Hit:1 http://deb.debian.org trixie InRelease\nReading package lists...".into(), String::new())
+                });
+            }
             Ok(if program == "/usr/bin/lsblk" {
                 let mounted = if self.1 == "mounted" { r#"["/media/x"]"# } else { "[null]" };
                 (0, format!(r#"{{"blockdevices":[{{"fstype":"ext4","mountpoints":{mounted}}}]}}"#), String::new())
@@ -703,6 +845,57 @@ mod tests {
             assert!(args.iter().any(|a| a == "-n" || a == "--readonly" || a == "--dry-run"), "{t}: {args:?}");
         }
         assert!(fs_check_command("apfs", "/dev/x").is_none());
+    }
+
+    #[test]
+    fn apt_refresh_reports_fetch_failures() {
+        let mut r = Record::default();
+        assert_eq!(execute(&Op::AptRefresh, "pi", &mut r).unwrap(), "Reading package lists...");
+        assert_eq!(r.0, ["/usr/bin/timeout 320 /usr/bin/systemd-run --unit=flatline-apt-refresh --wait --pipe --quiet --collect --property=RuntimeMaxSec=300 /usr/bin/apt-get -q -o DPkg::Lock::Timeout=120 update"]);
+        let mut r = Record(vec![], "offline");
+        let e = execute(&Op::AptRefresh, "pi", &mut r).unwrap_err();
+        assert!(e.contains("Temporary failure resolving"), "{e}");
+    }
+
+    #[test]
+    fn apt_upgrade_runs_as_one_transient_unit() {
+        let mut r = Record::default();
+        execute(&Op::AptUpgrade, "pi", &mut r).unwrap();
+        assert_eq!(r.0.len(), 2, "nothing to clear: {:?}", r.0);
+        let run = &r.0[1];
+        assert!(run.starts_with("/usr/bin/systemd-run --unit=flatline-apt-upgrade.service --remain-after-exit"), "{run}");
+        assert!(run.ends_with("--with-new-pkgs upgrade") && !run.contains("full-upgrade") && !run.contains("remove"), "{run}");
+        let mut r = Record(vec![], "running");
+        assert_eq!(execute(&Op::AptUpgrade, "pi", &mut r).unwrap_err(), "an upgrade is already running");
+        assert_eq!(r.0.len(), 1, "nothing starts while one runs");
+        for earlier in ["done", "failed"] {
+            let mut r = Record(vec![], earlier);
+            execute(&Op::AptUpgrade, "pi", &mut r).unwrap();
+            assert_eq!(r.0[1..3], ["/usr/bin/systemctl stop flatline-apt-upgrade.service".to_owned(), "/usr/bin/systemctl reset-failed flatline-apt-upgrade.service".to_owned()], "{earlier}");
+            assert!(r.0[3].starts_with("/usr/bin/systemd-run"));
+        }
+    }
+
+    #[test]
+    fn service_validates_name_action_and_protection() {
+        let t = Tree::new();
+        let req = |name: &str, action: &str| p(&t, json!({"op":"service","args":{"name":name,"action":action}}));
+        assert_eq!(req("cron.service", "restart"), Ok(Op::Service { name: "cron.service".into(), action: "restart" }));
+        assert_eq!(req("getty@tty2.service", "stop"), Ok(Op::Service { name: "getty@tty2.service".into(), action: "stop" }));
+        for (name, action) in [("cron.service", "mask"), ("cron.service", "kill"), ("cron", "start"), ("cron.timer", "start"), ("-x.service", "start"), ("../x.service", "start"), ("a b.service", "start"), (".service", "start")] {
+            assert!(req(name, action).is_err(), "{name} {action}");
+        }
+        for name in ["flatline.service", "flatline-helper.service", "pocketterm-keys.service", "dbus.service", "systemd-logind.service", "user@1000.service", "getty@tty1.service", "NetworkManager.service", "flatline-apt-upgrade.service"] {
+            let e = req(name, "stop").unwrap_err();
+            assert!(e.contains("protected"), "{name}: {e}");
+        }
+        assert!(p(&t, json!({"op":"service","args":{"name":"cron.service","action":"stop","now":true}})).is_err());
+        let mut r = Record::default();
+        execute(&Op::Service { name: "cron.service".into(), action: "restart" }, "pi", &mut r).unwrap();
+        assert_eq!(r.0, ["/usr/bin/systemctl show -p LoadState --value cron.service", "/usr/bin/timeout 100 /usr/bin/systemctl restart cron.service"]);
+        let mut r = Record(vec![], "missing");
+        assert!(execute(&Op::Service { name: "nope.service".into(), action: "start" }, "pi", &mut r).unwrap_err().contains("not a loaded service"));
+        assert_eq!(r.0.len(), 1);
     }
 
     #[test]

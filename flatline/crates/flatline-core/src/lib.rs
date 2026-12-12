@@ -7,7 +7,9 @@ pub mod calc;
 pub mod disks;
 pub mod files;
 pub mod net;
+pub mod services;
 pub mod system;
+pub mod updates;
 
 use std::sync::Mutex;
 
@@ -357,6 +359,12 @@ impl SystemBackend for MockBackend {
             "disk-health" => return Ok(r#"{"smartctl":{"messages":[{"string":"Unable to detect device type"}]}}"#.into()),
             "disk-read-test" => return Ok("268435456 bytes (268 MB, 256 MiB) copied, 0.71 s, 378 MB/s".into()),
             "fs-check" if dev.starts_with("mmcblk") => return Err(format!("{dev} is mounted at /: eject it in Files first")),
+            "apt-refresh" => return Ok("Reading package lists...".into()),
+            "apt-upgrade" => return Ok(format!("Running as unit: {}", updates::UNIT)),
+            "service" => {
+                let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                return if services::protected(name) { Err(format!("{name} is protected: flatline cannot change it")) } else { Ok(String::new()) };
+            }
             "fs-check" => return Ok(r#"{"clean":true,"exit":0,"tool":"fsck.exfat -n","output":"exfatprogs version : 1.2.9\n/dev/sda1: clean. directories 14, files 233"}"#.into()),
             _ => {}
         }

@@ -834,3 +834,192 @@ msgstr "cerrar"
 
 msgid "SD card"
 msgstr "Tarjeta SD"
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "check and install system updates"
+msgstr "buscar e instalar actualizaciones"
+
+msgid "Services"
+msgstr "Servicios"
+
+msgid "start, stop, enable at boot"
+msgstr "iniciar, detener, arrancar al inicio"
+
+msgid "Reading the package lists..."
+msgstr "Leyendo las listas de paquetes..."
+
+msgid "new · {}"
+msgstr "nuevo · {}"
+
+msgid "up to date"
+msgstr "al día"
+
+msgid "{} updates"
+msgstr "{} actualizaciones"
+
+msgid "checked {}"
+msgstr "revisado {}"
+
+msgid "just now"
+msgstr "hace un momento"
+
+msgid "{} min ago"
+msgstr "hace {} min"
+
+msgid "{} h ago"
+msgstr "hace {} h"
+
+msgid "{} days ago"
+msgstr "hace {} días"
+
+msgid "Restart to use the new kernel {}"
+msgstr "Reinicia para usar el kernel nuevo {}"
+
+msgid "No upgrade has run since the last restart"
+msgstr "No se ha actualizado desde el último reinicio"
+
+msgid "Installing..."
+msgstr "Instalando..."
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Failed (exit code {})"
+msgstr "Falló (código {})"
+
+msgid "Installing updates. B leaves it running in the background."
+msgstr "Instalando actualizaciones. Con B sigue en segundo plano."
+
+msgid "Upgrade log"
+msgstr "Registro de la actualización"
+
+msgid "Reading..."
+msgstr "Leyendo..."
+
+msgid "Checking for updates (apt-get update)..."
+msgstr "Buscando actualizaciones (apt-get update)..."
+
+msgid "Package lists updated"
+msgstr "Listas de paquetes actualizadas"
+
+msgid "Could not check: {}"
+msgstr "No se pudo revisar: {}"
+
+msgid "Nothing to install. Y checks for new updates."
+msgstr "Nada que instalar. Y busca actualizaciones nuevas."
+
+msgid "Install {} updates?"
+msgstr "¿Instalar {} actualizaciones?"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Starting the upgrade..."
+msgstr "Iniciando la actualización..."
+
+msgid "failed"
+msgstr "falló"
+
+msgid "stopped"
+msgstr "detenido"
+
+msgid "at boot"
+msgstr "al inicio"
+
+msgid "manual"
+msgstr "manual"
+
+msgid "{} running"
+msgstr "{} corriendo"
+
+msgid "{} failed"
+msgstr "{} con falla"
+
+msgid "At boot"
+msgstr "Al inicio"
+
+msgid "Since"
+msgstr "Desde"
+
+msgid "Main PID"
+msgstr "PID principal"
+
+msgid "Protected"
+msgstr "Protegido"
+
+msgid "flatline needs it: no actions"
+msgstr "flatline lo necesita: sin acciones"
+
+msgid "Starting {}..."
+msgstr "Iniciando {}..."
+
+msgid "Stopping {}..."
+msgstr "Deteniendo {}..."
+
+msgid "Restarting {}..."
+msgstr "Reiniciando {}..."
+
+msgid "Enabling {} at boot..."
+msgstr "Activando {} al inicio..."
+
+msgid "Disabling {} at boot..."
+msgstr "Quitando {} del inicio..."
+
+msgid "{} started"
+msgstr "{} iniciado"
+
+msgid "{} stopped"
+msgstr "{} detenido"
+
+msgid "{} restarted"
+msgstr "{} reiniciado"
+
+msgid "{} will start at boot"
+msgstr "{} arrancará al inicio"
+
+msgid "{} will not start at boot"
+msgstr "{} ya no arrancará al inicio"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Start"
+msgstr "Iniciar"
+
+msgid "Don't start at boot"
+msgstr "No arrancar al inicio"
+
+msgid "Start at boot"
+msgstr "Arrancar al inicio"
+
+msgid "Stop {}?"
+msgstr "¿Detener {}?"
+
+msgid "Stop starting {} at boot?"
+msgstr "¿Quitar {} del inicio?"
+
+msgid "Service list refreshed"
+msgstr "Lista de servicios actualizada"
+
+msgid "UPDATES"
+msgstr "ACTUALIZACIONES"
+
+msgid "SERVICES"
+msgstr "SERVICIOS"
+
+msgid "No updates waiting. Y checks for new ones."
+msgstr "No hay actualizaciones pendientes. Y busca nuevas."
+
+msgid "No services found."
+msgstr "No se encontraron servicios."
+
+msgid "install all"
+msgstr "instalar todo"
+
+msgid "log"
+msgstr "registro"

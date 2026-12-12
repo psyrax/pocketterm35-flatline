@@ -8,7 +8,7 @@ Status: phase 1 done and in daily use on the device. Home, Network (Wi-Fi, Ether
 sound, System (time, keyboard, password, interfaces, boot), power, the app launcher (terminal, calculator,
 clock, calendar, notes, monitor, music and video players) and a screen blanker. It draws on KMS at 640x480
 through the GPU and works with the keyboard, the D-pad and game buttons, and the touch panel.
-Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in. Next: the rest of phase 2 (updates, services, Bluetooth) and phase 3 (a minimal Wayland desktop).
+Files (home folder and USB drives, ext4/FAT/exFAT/NTFS/btrfs/XFS/HFS+/F2FS/UDF), a Disks app with read-only diagnostics (SMART health, read speed, filesystem check) and fan curve presets are in, plus Updates (check, review and install system updates; the upgrade runs as its own systemd unit, so it finishes even if the UI restarts) and Services (start, stop, restart, enable at boot, with details and the journal). Next: the rest of phase 2 (system log, Bluetooth, hotspot, EEPROM) and phase 3 (a minimal Wayland desktop).
 
 ## Screenshots
 
@@ -20,16 +20,17 @@ Rendered by `scripts/screenshots.sh` from the self-test, with mock data.
 | ![System settings](docs/screenshots/system-settings.png) | ![Monitor](docs/screenshots/monitor.png) | ![Clock](docs/screenshots/clock.png) |
 | ![Files](docs/screenshots/files.png) | ![Files actions](docs/screenshots/files-menu.png) | ![Fan curve presets](docs/screenshots/system-fan.png) |
 | ![Display and sound](docs/screenshots/display.png) | ![Calculator](docs/screenshots/calc.png) | ![Disks](docs/screenshots/disks.png) |
-| ![Disk health (SMART)](docs/screenshots/disks-smart.png) | ![Filesystem check](docs/screenshots/disks-fsck.png) | |
+| ![Disk health (SMART)](docs/screenshots/disks-smart.png) | ![Filesystem check](docs/screenshots/disks-fsck.png) | ![Updates](docs/screenshots/updates.png) |
+| ![Upgrade log](docs/screenshots/updates-done.png) | ![Services](docs/screenshots/services.png) | ![Service details](docs/screenshots/services-details.png) |
 
 ## Layout
 
 | Crate | What it is | State |
 |---|---|---|
 | `flatline-core` | Focus navigation, session exit codes, the `SystemBackend` trait (`LinuxBackend`, `MockBackend`) | unit-tested |
-| `flatline-home` | The home screen, in [Slint](https://slint.dev). Runs in a window (winit) or straight on KMS (`linuxkms`) | phase 0 |
-| `flatline-session` | Supervisor: runs home, starts the desktop when home asks, hands tty1 back otherwise | phase 0 |
-| `flatline-helper` | Root helper with a closed list of operations | skeleton |
+| `flatline-home` | The home screen, in [Slint](https://slint.dev). Runs in a window (winit) or straight on KMS (`linuxkms`) | phases 1–2, in daily use |
+| `flatline-session` | Supervisor: runs home, starts the desktop when home asks, hands tty1 back otherwise | in use |
+| `flatline-helper` | Root helper with a closed list of operations (settings, disk checks, apt, services); protected units are refused by the helper itself | in use, unit-tested |
 | `flatline-wm` | Minimal Wayland compositor | skeleton |
 
 `packaging/flatline.service` runs the session on tty1 instead of the console login. The package installs

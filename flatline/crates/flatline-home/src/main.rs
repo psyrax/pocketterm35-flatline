@@ -19,7 +19,10 @@ mod disks;
 mod files;
 mod gamepad;
 mod network;
+mod services;
 mod settings;
+mod tool;
+mod updates;
 
 /// Tile ids in screen order. Titles live in ui/home.slint (translatable with @tr).
 const TZ_CHOICES: usize = flatline_core::system::TIMEZONES.len() + 1;
@@ -565,7 +568,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         // Apps: launcher and each internal app
         (300, Box::new(move |w, snap| {
             press(w, "1");
-            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 9, "key 1 -> Apps launcher with 9 apps".into())?;
+            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 11, "key 1 -> Apps launcher with 11 apps".into())?;
             shot(w, snap, "apps")?;
             press(w, Key::RightArrow);
             press(w, "a");
@@ -633,21 +636,21 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             press(w, "b");
             press(w, Key::RightArrow);
             press(w, "a");
-            ok(w.get_screen() == "disks" && w.get_disks_rows().row_count() == 6, format!("Right, A -> Disks with 2 disks + 4 partitions (rows {})", w.get_disks_rows().row_count()))?;
+            ok(w.get_screen() == "disks" && w.get_tool_rows().row_count() == 6, format!("Right, A -> Disks with 2 disks + 4 partitions (rows {})", w.get_tool_rows().row_count()))?;
             shot(w, snap, "disks")?;
             for _ in 0..3 {
                 press(w, Key::DownArrow);
             }
             press(w, "x");
-            ok(w.get_disks_mode() == "menu" && w.get_disks_menu().row_count() == 3, "X on the USB SSD: Health, Read speed, Cancel".into())?;
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu().row_count() == 3, "X on the USB SSD: Health, Read speed, Cancel".into())?;
             shot(w, snap, "disks-menu")?;
             press(w, "a");
             Ok(())
         })),
         (400, Box::new(move |w, snap| {
-            let lines: Vec<ReportLine> = (0..w.get_disks_report_lines().row_count()).filter_map(|i| w.get_disks_report_lines().row_data(i)).collect();
+            let lines: Vec<ReportLine> = (0..w.get_tool_report_lines().row_count()).filter_map(|i| w.get_tool_report_lines().row_data(i)).collect();
             let bad: Vec<String> = lines.iter().filter(|l| l.bad).map(|l| l.key.to_string()).collect();
-            ok(w.get_disks_mode() == "report" && w.get_disks_report_verdict_kind() == "ok" && bad == ["Reallocated sectors"], format!("SMART report: passed, reallocated sectors in red (bad {bad:?}, status {:?})", w.get_disks_status()))?;
+            ok(w.get_tool_mode() == "report" && w.get_tool_report_verdict_kind() == "ok" && bad == ["Reallocated sectors"], format!("SMART report: passed, reallocated sectors in red (bad {bad:?}, status {:?})", w.get_tool_status()))?;
             shot(w, snap, "disks-smart")?;
             press(w, "b");
             press(w, Key::DownArrow);
@@ -656,7 +659,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             Ok(())
         })),
         (400, Box::new(move |w, snap| {
-            ok(w.get_disks_mode() == "report" && w.get_disks_report_verdict_kind() == "ok" && w.get_disks_report_text().contains("clean"), format!("fs check of sda1: clean (status {:?})", w.get_disks_status()))?;
+            ok(w.get_tool_mode() == "report" && w.get_tool_report_verdict_kind() == "ok" && w.get_tool_report_text().contains("clean"), format!("fs check of sda1: clean (status {:?})", w.get_tool_status()))?;
             shot(w, snap, "disks-fsck")?;
             press(w, "b");
             for _ in 0..3 {
@@ -666,11 +669,79 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             press(w, "a");
             Ok(())
         })),
-        (400, Box::new(move |w, snap| {
-            ok(w.get_disks_status_is_error() && w.get_disks_status().contains("mounted"), format!("the mounted boot partition is refused (status {:?})", w.get_disks_status()))?;
+        (400, Box::new(move |w, _snap| {
+            ok(w.get_tool_status_is_error() && w.get_tool_status().contains("mounted"), format!("the mounted boot partition is refused (status {:?})", w.get_tool_status()))?;
+            // Updates (src/updates.rs) against MOCK_SIMULATION and a pretend upgrade unit
+            press(w, "b");
+            press(w, Key::RightArrow);
+            press(w, "a");
+            ok(w.get_screen() == "updates", "B, Right, A -> Updates".into())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(w.get_tool_rows().row_count() == 5 && w.get_tool_subtitle().contains("5 updates"), format!("5 packages listed (rows {}, subtitle {:?})", w.get_tool_rows().row_count(), w.get_tool_subtitle()))?;
+            let kernel = w.get_tool_rows().row_data(2).map(|r| (r.detail.to_string(), r.tone.to_string())).unwrap_or_default();
+            ok(kernel.0.starts_with("new") && kernel.1 == "ok", format!("the new kernel package is marked new ({kernel:?})"))?;
+            shot(w, snap, "updates")?;
+            press(w, "x");
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu().row_count() == 2 && w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "cancel"), "X asks first, Cancel on top".into())?;
+            shot(w, snap, "updates-confirm")?;
+            press(w, "a");
+            ok(w.get_tool_mode() == "list", "A on Cancel installs nothing".into())?;
+            press(w, "x");
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (700, Box::new(move |w, snap| {
+            ok(w.get_tool_mode() == "report" && w.get_tool_busy() && w.get_tool_report_text().contains("Unpacking"), format!("the live log opens while it runs (mode {}, text {:?})", w.get_tool_mode(), w.get_tool_report_text()))?;
+            shot(w, snap, "updates-running")
+        })),
+        (4200, Box::new(move |w, snap| {
+            ok(w.get_tool_report_verdict_kind() == "ok" && w.get_tool_report_text().contains("triggers"), format!("the log ends in Done (kind {:?})", w.get_tool_report_verdict_kind()))?;
+            shot(w, snap, "updates-done")?;
+            press(w, "b");
+            ok(w.get_tool_rows().row_count() == 0 && w.get_tool_status().contains("Restart"), format!("list reloaded empty, restart asked for the new kernel (status {:?})", w.get_tool_status()))?;
+            // Services (src/services.rs) against MOCK_UNITS / MOCK_FILES
+            press(w, "b");
+            press(w, Key::RightArrow);
+            press(w, "a");
+            ok(w.get_screen() == "services", "B, Right, A -> Services".into())
+        })),
+        (600, Box::new(move |w, snap| {
+            let first = w.get_tool_rows().row_data(0).map(|r| (r.title.to_string(), r.tone.to_string())).unwrap_or_default();
+            ok(w.get_tool_rows().row_count() == 8 && first == ("smartmontools".into(), "bad".into()), format!("8 services, the failed one first in red ({first:?})"))?;
+            shot(w, snap, "services")?;
+            for _ in 0..3 {
+                press(w, Key::DownArrow);
+            }
+            press(w, "a");
+            ok(w.get_tool_menu().row_count() == 2, "flatline-helper is protected: Details and Cancel only".into())?;
+            press(w, "b");
+            press(w, Key::UpArrow);
+            press(w, "a");
+            ok(w.get_tool_menu().row_count() == 5, format!("cron: Details, Stop, Restart, Don't start at boot, Cancel (got {})", w.get_tool_menu().row_count()))?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu_title().contains("cron") && w.get_tool_menu().row_data(0).is_some_and(|m| m.id == "cancel"), "Stop asks first, Cancel on top".into())?;
+            shot(w, snap, "services-confirm")?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            ok(!w.get_tool_status_is_error() && w.get_tool_status().contains("cron stopped"), format!("cron stopped through the helper (status {:?})", w.get_tool_status()))?;
+            press(w, "a");
+            press(w, "a");
+            let _ = snap;
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            ok(w.get_tool_mode() == "report" && w.get_tool_report_title().contains("cron") && w.get_tool_report_text().contains("Started"), format!("Details: state and journal (title {:?})", w.get_tool_report_title()))?;
+            shot(w, snap, "services-details")?;
             press(w, "b");
             press(w, "b");
-            ok(w.get_screen() == "home", "B B back to Home".into())?;
+            press(w, "b");
+            ok(w.get_screen() == "home", "B B B back to Home".into())?;
             // volume overlay (pocketterm-keys writes the level; here it is set directly)
             w.set_volume_level(35);
             shot(w, snap, "volume")?;
@@ -814,7 +885,10 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     settings::wire(&window, &worker);
     let _apps_timer = apps::wire(&window, &worker, exit_code.clone());
     files::wire(&window, mock);
+    tool::wire(&window);
     disks::wire(&window, backend.clone(), mock);
+    updates::wire(&window, backend.clone(), mock);
+    services::wire(&window, backend.clone(), mock);
     let _idle_timer = idle(&window);
     let _volume_timer = volume_overlay(&window);
     let _brightness_timer = brightness_overlay(&window);

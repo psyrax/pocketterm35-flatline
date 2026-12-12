@@ -23,6 +23,8 @@ const APPS: &[(&str, &str, &str, &str, &str)] = &[
     ("notes", "Notes", "one text file, saved on its own", "¶", "internal"),
     ("monitor", "Monitor", "CPU, temperature, memory", "%", "internal"),
     ("disks", "Disks", "disks, SMART health, filesystems", "(o)", "internal"),
+    ("updates", "Updates", "check and install system updates", "^", "internal"),
+    ("services", "Services", "start, stop, enable at boot", "::", "internal"),
     ("sono", "Sono", "music from ~/Music and USB", "))", "external"),
     ("kine", "Kine", "video from ~/Videos and USB", "[>", "external"),
 ];

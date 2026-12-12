@@ -7,7 +7,7 @@ import { Menu, MenuItem, HelpOverlay, HelpLine } from "menu.slint";
 import { NetworkScreen, PasswordDialog, DetailsOverlay, WifiRow, DetailLine } from "network.slint";
 import { SettingsScreen, SettingRow, TouchTest, KeyTest, Dot } from "settings.slint";
 import { FilesScreen, FileRow, FileAction } from "files.slint";
-import { DisksScreen, DiskRow, ReportLine } from "disks.slint";
+import { ToolScreen, ToolRow, ReportLine } from "tool.slint";
 import { AppsScreen, AppEntry, CalcScreen, ClockScreen, CalendarScreen, CalMonth, NotesScreen, MonitorScreen, MonitorData } from "apps.slint";
 export { WifiRow, DetailLine, SettingRow, Dot, MenuItem, AppEntry, CalMonth, MonitorData }
 
@@ -169,24 +169,27 @@ export component HomeWindow inherits Window {
     callback files-action(string, int);
     callback files-confirmed();
     callback files-named(string);
-    // Disks (disks.slint); Rust (src/disks.rs) fills it and asks the helper for the checks.
-    in property <[DiskRow]> disks-rows;
-    in-out property <int> disks-current;
-    in property <string> disks-status;
-    in property <bool> disks-status-is-error;
-    in property <bool> disks-busy;
-    in-out property <string> disks-mode: "list";
-    in property <[FileAction]> disks-menu;
-    in property <string> disks-report-title;
-    in property <string> disks-report-verdict-kind;
-    in property <string> disks-report-verdict;
-    in property <[ReportLine]> disks-report-lines;
-    in property <string> disks-report-text;
-    callback disks-open-menu(int);
-    callback disks-action(string, int);
-    callback disks-refresh();
-    public function disks-show-mode(m: string) {
-        disks.show-mode(m);
+    // Disks, Updates and Services share one ToolScreen (tool.slint); Rust (src/tool.rs) sends each
+    // callback to the module of the screen that is open.
+    in property <string> tool-subtitle;
+    in property <[ToolRow]> tool-rows;
+    in-out property <int> tool-current;
+    in property <string> tool-status;
+    in property <bool> tool-status-is-error;
+    in property <bool> tool-busy;
+    in-out property <string> tool-mode: "list";
+    in property <[FileAction]> tool-menu;
+    in property <string> tool-menu-title;
+    in property <string> tool-report-title;
+    in property <string> tool-report-verdict-kind;
+    in property <string> tool-report-verdict;
+    in property <[ReportLine]> tool-report-lines;
+    in property <string> tool-report-text;
+    callback tool-open-menu(int);
+    callback tool-action(string, int);
+    callback tool-extra-key(string, int);
+    public function tool-show-mode(m: string) {
+        tool.show-mode(m);
     }
     public function files-show-mode(m: string) {
         files.show-mode(m);
@@ -285,8 +288,8 @@ export component HomeWindow inherits Window {
             monitor.grab();
         } else if (root.screen == "files") {
             files.grab();
-        } else if (root.screen == "disks") {
-            disks.grab();
+        } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services") {
+            tool.grab();
         } else {
             keys.focus();
         }
@@ -499,6 +502,65 @@ export component HomeWindow inherits Window {
         if (key == "Uptime") { return @tr("Uptime"); }
         if (key == "applying") { return @tr("Applying..."); }
         if (key == "playing") { return @tr("Playing a tone..."); }
+        if (key == "Updates") { return @tr("Updates"); }
+        if (key == "check and install system updates") { return @tr("check and install system updates"); }
+        if (key == "Services") { return @tr("Services"); }
+        if (key == "start, stop, enable at boot") { return @tr("start, stop, enable at boot"); }
+        if (key == "updates-reading") { return @tr("Reading the package lists..."); }
+        if (key == "updates-new") { return @tr("new · {}", arg); }
+        if (key == "up to date") { return @tr("up to date"); }
+        if (key == "updates-count") { return @tr("{} updates", arg); }
+        if (key == "updates-checked") { return @tr("checked {}", arg); }
+        if (key == "ago-now") { return @tr("just now"); }
+        if (key == "ago-min") { return @tr("{} min ago", arg); }
+        if (key == "ago-h") { return @tr("{} h ago", arg); }
+        if (key == "ago-days") { return @tr("{} days ago", arg); }
+        if (key == "updates-restart") { return @tr("Restart to use the new kernel {}", arg); }
+        if (key == "No upgrade has run since the last restart") { return @tr("No upgrade has run since the last restart"); }
+        if (key == "Installing...") { return @tr("Installing..."); }
+        if (key == "Done") { return @tr("Done"); }
+        if (key == "updates-failed") { return @tr("Failed (exit code {})", arg); }
+        if (key == "updates-running") { return @tr("Installing updates. B leaves it running in the background."); }
+        if (key == "Upgrade log") { return @tr("Upgrade log"); }
+        if (key == "Reading...") { return @tr("Reading..."); }
+        if (key == "updates-checking") { return @tr("Checking for updates (apt-get update)..."); }
+        if (key == "updates-checked-now") { return @tr("Package lists updated"); }
+        if (key == "updates-check-failed") { return @tr("Could not check: {}", arg); }
+        if (key == "updates-nothing") { return @tr("Nothing to install. Y checks for new updates."); }
+        if (key == "updates-confirm") { return @tr("Install {} updates?", arg); }
+        if (key == "Install") { return @tr("Install"); }
+        if (key == "updates-starting") { return @tr("Starting the upgrade..."); }
+        if (key == "svc-failed") { return @tr("failed"); }
+        if (key == "svc-running") { return @tr("running"); }
+        if (key == "svc-stopped") { return @tr("stopped"); }
+        if (key == "at boot") { return @tr("at boot"); }
+        if (key == "manual") { return @tr("manual"); }
+        if (key == "services-running") { return @tr("{} running", arg); }
+        if (key == "services-failed") { return @tr("{} failed", arg); }
+        if (key == "At boot") { return @tr("At boot"); }
+        if (key == "Since") { return @tr("Since"); }
+        if (key == "Main PID") { return @tr("Main PID"); }
+        if (key == "Protected") { return @tr("Protected"); }
+        if (key == "flatline needs it: no actions") { return @tr("flatline needs it: no actions"); }
+        if (key == "services-starting") { return @tr("Starting {}...", arg); }
+        if (key == "services-stopping") { return @tr("Stopping {}...", arg); }
+        if (key == "services-restarting") { return @tr("Restarting {}...", arg); }
+        if (key == "services-enabling") { return @tr("Enabling {} at boot...", arg); }
+        if (key == "services-disabling") { return @tr("Disabling {} at boot...", arg); }
+        if (key == "services-started") { return @tr("{} started", arg); }
+        if (key == "services-stopped") { return @tr("{} stopped", arg); }
+        if (key == "services-restarted") { return @tr("{} restarted", arg); }
+        if (key == "services-enabled") { return @tr("{} will start at boot", arg); }
+        if (key == "services-disabled") { return @tr("{} will not start at boot", arg); }
+        if (key == "Details") { return @tr("Details"); }
+        if (key == "Stop") { return @tr("Stop"); }
+        if (key == "Start") { return @tr("Start"); }
+        if (key == "Restart") { return @tr("Restart"); }
+        if (key == "Don't start at boot") { return @tr("Don't start at boot"); }
+        if (key == "Start at boot") { return @tr("Start at boot"); }
+        if (key == "services-confirm-stop") { return @tr("Stop {}?", arg); }
+        if (key == "services-confirm-disable") { return @tr("Stop starting {} at boot?", arg); }
+        if (key == "services-refreshed") { return @tr("Service list refreshed"); }
         key
     }
 
@@ -797,31 +859,34 @@ export component HomeWindow inherits Window {
         }
     }
 
-    disks := DisksScreen {
+    tool := ToolScreen {
         y: 28px;
         width: root.width;
         height: root.height - 28px;
-        visible: root.screen == "disks";
-        rows: root.disks-rows;
-        current <=> root.disks-current;
-        status: root.disks-status;
-        status-is-error: root.disks-status-is-error;
-        busy: root.disks-busy;
-        mode <=> root.disks-mode;
-        menu-items: root.disks-menu;
-        report-title: root.disks-report-title;
-        report-verdict-kind: root.disks-report-verdict-kind;
-        report-verdict: root.disks-report-verdict;
-        report-lines: root.disks-report-lines;
-        report-text: root.disks-report-text;
+        visible: root.screen == "disks" || root.screen == "updates" || root.screen == "services";
+        app: root.screen;
+        subtitle: root.tool-subtitle;
+        rows: root.tool-rows;
+        current <=> root.tool-current;
+        status: root.tool-status;
+        status-is-error: root.tool-status-is-error;
+        busy: root.tool-busy;
+        mode <=> root.tool-mode;
+        menu-items: root.tool-menu;
+        menu-title: root.tool-menu-title;
+        report-title: root.tool-report-title;
+        report-verdict-kind: root.tool-report-verdict-kind;
+        report-verdict: root.tool-report-verdict;
+        report-lines: root.tool-report-lines;
+        report-text: root.tool-report-text;
         open-menu(i) => {
-            root.disks-open-menu(i);
+            root.tool-open-menu(i);
         }
         action(id, i) => {
-            root.disks-action(id, i);
+            root.tool-action(id, i);
         }
-        refresh => {
-            root.disks-refresh();
+        extra-key(k, i) => {
+            root.tool-extra-key(k, i);
         }
         back => {
             root.open-screen("apps");

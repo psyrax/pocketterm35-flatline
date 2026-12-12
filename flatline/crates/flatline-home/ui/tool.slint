@@ -1,14 +1,18 @@
-// The Disks app: every disk and its partitions; X runs a read-only check (SMART health, read
-// speed, filesystem check) and the result opens as a report. Rust: src/disks.rs.
+// One screen for the list-and-act apps: Disks, Updates, Services. A list of rows, a menu on A
+// (also used as a confirmation, first item Cancel), extra keys (X, Y) passed to Rust, and a report
+// that Rust can keep refreshing (a live log). `app` picks the texts. Rust: src/tool.rs dispatches
+// to src/disks.rs, src/updates.rs, src/services.rs.
 import { Theme, Chamfer, Brackets } from "theme.slint";
 import { Hints, Title } from "apps.slint";
 import { FileAction } from "files.slint";
 
-export struct DiskRow {
+export struct ToolRow {
     title: string,
     detail: string,
-    // "disk" or "part"
+    // "head" (boxed, bold: a disk), "item" (a plain row), "sub" (indented under a head)
     kind: string,
+    // colour of the detail: "" (dim), "ok", "bad"
+    tone: string,
 }
 
 export struct ReportLine {
@@ -17,8 +21,11 @@ export struct ReportLine {
     bad: bool,
 }
 
-export component DisksScreen inherits Rectangle {
-    in property <[DiskRow]> rows;
+export component ToolScreen inherits Rectangle {
+    // "disks", "updates", "services"
+    in property <string> app;
+    in property <string> subtitle;
+    in property <[ToolRow]> rows;
     in-out property <int> current: 0;
     in property <string> status;
     in property <bool> status-is-error;
@@ -26,6 +33,7 @@ export component DisksScreen inherits Rectangle {
     // "list", "menu", "report"
     in-out property <string> mode: "list";
     in property <[FileAction]> menu-items;
+    in property <string> menu-title;
     in-out property <int> menu-current: 0;
     in property <string> report-title;
     // "", "ok" (green verdict), "bad" (red verdict), "none" (grey: not available)
@@ -36,7 +44,8 @@ export component DisksScreen inherits Rectangle {
 
     callback open-menu(int);
     callback action(string, int);
-    callback refresh();
+    // X or Y in the list, with the current row
+    callback extra-key(string, int);
     callback back();
 
     property <length> row-h: 36px;
@@ -83,14 +92,18 @@ export component DisksScreen inherits Rectangle {
                 root.current = Math.min(root.rows.length - 1, root.current + 1);
                 return accept;
             }
-            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A" || event.text == "x" || event.text == "X") {
-                if (!root.busy) {
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                if (!root.busy && root.current < root.rows.length) {
                     root.open-menu(root.current);
                 }
                 return accept;
             }
+            if (event.text == "x" || event.text == "X") {
+                root.extra-key("x", root.current);
+                return accept;
+            }
             if (event.text == "y" || event.text == "Y") {
-                root.refresh();
+                root.extra-key("y", root.current);
                 return accept;
             }
             if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
@@ -104,13 +117,15 @@ export component DisksScreen inherits Rectangle {
     Title {
         x: 16px;
         y: 10px;
-        text: @tr("DISKS");
+        text: root.app == "updates" ? @tr("UPDATES") : (root.app == "services" ? @tr("SERVICES") : @tr("DISKS"));
     }
 
     Text {
-        x: 110px;
+        x: root.app == "updates" ? 136px : (root.app == "services" ? 140px : 110px);
         y: 14px;
-        text: @tr("read-only checks: nothing is written to the disks");
+        width: root.width - self.x - 12px;
+        overflow: elide;
+        text: root.subtitle != "" ? root.subtitle : @tr("read-only checks: nothing is written to the disks");
         font-family: Theme.data-font;
         font-size: 12px;
         color: Theme.ink-faint;
@@ -119,7 +134,7 @@ export component DisksScreen inherits Rectangle {
     if root.rows.length == 0: Text {
         x: 16px;
         y: root.list-y + 10px;
-        text: @tr("No disks found.");
+        text: root.app == "updates" ? @tr("No updates waiting. Y checks for new ones.") : (root.app == "services" ? @tr("No services found.") : @tr("No disks found."));
         font-family: Theme.data-font;
         font-size: 14px;
         color: Theme.ink-faint;
@@ -127,9 +142,9 @@ export component DisksScreen inherits Rectangle {
 
     for d[i] in root.rows: Rectangle {
         property <bool> on: i == root.current;
-        property <bool> disk: d.kind == "disk";
+        property <bool> disk: d.kind == "head";
         visible: i >= root.first && i < root.first + root.visible-rows;
-        x: disk ? 10px : 34px;
+        x: d.kind == "sub" ? 34px : 10px;
         y: root.list-y + (i - root.first) * root.row-h;
         width: root.width - self.x - 10px;
         height: root.row-h - 4px;
@@ -140,7 +155,7 @@ export component DisksScreen inherits Rectangle {
         Text {
             x: 10px;
             width: parent.width * 0.48;
-            text: (disk ? "" : "└ ") + d.title;
+            text: (d.kind == "sub" ? "└ " : "") + d.title;
             font-family: disk ? Theme.display-font : Theme.data-font;
             font-weight: disk ? 700 : 400;
             font-size: disk ? 15px : 14px;
@@ -155,7 +170,7 @@ export component DisksScreen inherits Rectangle {
             text: d.detail;
             font-family: Theme.data-font;
             font-size: 13px;
-            color: Theme.ink-dim;
+            color: d.tone == "ok" ? Theme.ok : (d.tone == "bad" ? Theme.danger : Theme.ink-dim);
             horizontal-alignment: right;
             vertical-alignment: center;
             overflow: elide;
@@ -185,13 +200,22 @@ export component DisksScreen inherits Rectangle {
     Hints {
         y: root.height - 28px;
         width: root.width;
-        items: root.mode == "list" ? [
-            { key: "A", action: @tr("check") },
+        items: root.mode != "list" ? [
+            { key: "A", action: @tr("ok") },
+            { key: "B", action: @tr("close") },
+        ] : root.app == "updates" ? [
+            { key: "Y", action: @tr("check") },
+            { key: "X", action: @tr("install all") },
+            { key: "A", action: @tr("log") },
+            { key: "B", action: @tr("back") },
+        ] : root.app == "services" ? [
+            { key: "A", action: @tr("actions") },
             { key: "Y", action: @tr("refresh") },
             { key: "B", action: @tr("back") },
         ] : [
-            { key: "A", action: @tr("ok") },
-            { key: "B", action: @tr("close") },
+            { key: "A", action: @tr("check") },
+            { key: "Y", action: @tr("refresh") },
+            { key: "B", action: @tr("back") },
         ];
     }
 
@@ -225,7 +249,7 @@ export component DisksScreen inherits Rectangle {
             x: 18px;
             y: 14px;
             width: parent.width - 36px;
-            text: root.current < root.rows.length ? root.rows[root.current].title : "";
+            text: root.menu-title != "" ? root.menu-title : (root.current < root.rows.length ? root.rows[root.current].title : "");
             font-family: Theme.display-font;
             font-weight: 700;
             font-size: 16px;
