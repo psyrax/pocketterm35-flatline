@@ -1,7 +1,7 @@
-// One screen for the list-and-act apps: Disks, Updates, Services. A list of rows, a menu on A
+// One screen for the list-and-act apps: Disks, Updates, Services, System log. A list of rows, a menu on A
 // (also used as a confirmation, first item Cancel), extra keys (X, Y) passed to Rust, and a report
 // that Rust can keep refreshing (a live log). `app` picks the texts. Rust: src/tool.rs dispatches
-// to src/disks.rs, src/updates.rs, src/services.rs.
+// to src/disks.rs, src/updates.rs, src/services.rs, src/log.rs.
 import { Theme, Chamfer, Brackets } from "theme.slint";
 import { Hints, Title } from "apps.slint";
 import { FileAction } from "files.slint";
@@ -9,9 +9,10 @@ import { FileAction } from "files.slint";
 export struct ToolRow {
     title: string,
     detail: string,
-    // "head" (boxed, bold: a disk), "item" (a plain row), "sub" (indented under a head)
+    // "head" (boxed, bold: a disk), "item" (a plain row), "sub" (indented under a head),
+    // "line" (two lines: the detail small on top, the title full width below: a log entry)
     kind: string,
-    // colour of the detail: "" (dim), "ok", "bad"
+    // colour of the detail: "" (dim), "ok", "bad", "warn" (accent)
     tone: string,
 }
 
@@ -22,7 +23,7 @@ export struct ReportLine {
 }
 
 export component ToolScreen inherits Rectangle {
-    // "disks", "updates", "services"
+    // "disks", "updates", "services", "log"
     in property <string> app;
     in property <string> subtitle;
     in property <[ToolRow]> rows;
@@ -92,6 +93,15 @@ export component ToolScreen inherits Rectangle {
                 root.current = Math.min(root.rows.length - 1, root.current + 1);
                 return accept;
             }
+            // a page at a time, for the long lists (the log)
+            if (event.text == Key.LeftArrow || event.text == Key.PageUp) {
+                root.current = Math.max(0, root.current - root.visible-rows);
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.PageDown) {
+                root.current = Math.max(0, Math.min(root.rows.length - 1, root.current + root.visible-rows));
+                return accept;
+            }
             if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
                 if (!root.busy && root.current < root.rows.length) {
                     root.open-menu(root.current);
@@ -117,11 +127,11 @@ export component ToolScreen inherits Rectangle {
     Title {
         x: 16px;
         y: 10px;
-        text: root.app == "updates" ? @tr("UPDATES") : (root.app == "services" ? @tr("SERVICES") : @tr("DISKS"));
+        text: root.app == "updates" ? @tr("UPDATES") : (root.app == "services" ? @tr("SERVICES") : (root.app == "log" ? @tr("SYSTEM LOG") : @tr("DISKS")));
     }
 
     Text {
-        x: root.app == "updates" ? 136px : (root.app == "services" ? 140px : 110px);
+        x: root.app == "updates" ? 136px : (root.app == "services" ? 140px : (root.app == "log" ? 168px : 110px));
         y: 14px;
         width: root.width - self.x - 12px;
         overflow: elide;
@@ -134,7 +144,7 @@ export component ToolScreen inherits Rectangle {
     if root.rows.length == 0: Text {
         x: 16px;
         y: root.list-y + 10px;
-        text: root.app == "updates" ? @tr("No updates waiting. Y checks for new ones.") : (root.app == "services" ? @tr("No services found.") : @tr("No disks found."));
+        text: root.app == "updates" ? @tr("No updates waiting. Y checks for new ones.") : (root.app == "services" ? @tr("No services found.") : (root.app == "log" ? @tr("Nothing logged for this view. X picks another.") : @tr("No disks found.")));
         font-family: Theme.data-font;
         font-size: 14px;
         color: Theme.ink-faint;
@@ -143,6 +153,7 @@ export component ToolScreen inherits Rectangle {
     for d[i] in root.rows: Rectangle {
         property <bool> on: i == root.current;
         property <bool> disk: d.kind == "head";
+        property <bool> line: d.kind == "line";
         visible: i >= root.first && i < root.first + root.visible-rows;
         x: d.kind == "sub" ? 34px : 10px;
         y: root.list-y + (i - root.first) * root.row-h;
@@ -154,24 +165,28 @@ export component ToolScreen inherits Rectangle {
 
         Text {
             x: 10px;
-            width: parent.width * 0.48;
+            y: line ? 15px : 0px;
+            height: line ? 17px : parent.height;
+            width: line ? parent.width - 20px : parent.width * 0.48;
             text: (d.kind == "sub" ? "└ " : "") + d.title;
             font-family: disk ? Theme.display-font : Theme.data-font;
             font-weight: disk ? 700 : 400;
-            font-size: disk ? 15px : 14px;
+            font-size: disk ? 15px : (line ? 13px : 14px);
             color: on || disk ? Theme.ink : Theme.ink-dim;
             vertical-alignment: center;
             overflow: elide;
         }
 
         Text {
-            x: parent.width * 0.48 + 14px;
-            width: parent.width * 0.52 - 24px;
+            x: line ? 10px : parent.width * 0.48 + 14px;
+            y: line ? 1px : 0px;
+            height: line ? 15px : parent.height;
+            width: line ? parent.width - 20px : parent.width * 0.52 - 24px;
             text: d.detail;
             font-family: Theme.data-font;
-            font-size: 13px;
-            color: d.tone == "ok" ? Theme.ok : (d.tone == "bad" ? Theme.danger : Theme.ink-dim);
-            horizontal-alignment: right;
+            font-size: line ? 11px : 13px;
+            color: d.tone == "ok" ? Theme.ok : (d.tone == "bad" ? Theme.danger : (d.tone == "warn" ? Theme.neon : Theme.ink-dim));
+            horizontal-alignment: line ? left : right;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -207,6 +222,11 @@ export component ToolScreen inherits Rectangle {
             { key: "Y", action: @tr("check") },
             { key: "X", action: @tr("install all") },
             { key: "A", action: @tr("log") },
+            { key: "B", action: @tr("back") },
+        ] : root.app == "log" ? [
+            { key: "A", action: @tr("details") },
+            { key: "X", action: @tr("filter") },
+            { key: "Y", action: @tr("refresh") },
             { key: "B", action: @tr("back") },
         ] : root.app == "services" ? [
             { key: "A", action: @tr("actions") },

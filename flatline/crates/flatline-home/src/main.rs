@@ -19,6 +19,7 @@ mod disks;
 mod files;
 mod gamepad;
 mod network;
+mod log;
 mod services;
 mod settings;
 mod tool;
@@ -568,7 +569,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         // Apps: launcher and each internal app
         (300, Box::new(move |w, snap| {
             press(w, "1");
-            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 11, "key 1 -> Apps launcher with 11 apps".into())?;
+            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 12, "key 1 -> Apps launcher with 12 apps".into())?;
             shot(w, snap, "apps")?;
             press(w, Key::RightArrow);
             press(w, "a");
@@ -738,10 +739,47 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         (600, Box::new(move |w, snap| {
             ok(w.get_tool_mode() == "report" && w.get_tool_report_title().contains("cron") && w.get_tool_report_text().contains("Started"), format!("Details: state and journal (title {:?})", w.get_tool_report_title()))?;
             shot(w, snap, "services-details")?;
+            // System log (src/log.rs) against journal::MOCK
             press(w, "b");
             press(w, "b");
+            press(w, Key::RightArrow);
+            press(w, "a");
+            ok(w.get_screen() == "log", "B B, Right, A -> System log".into())
+        })),
+        (600, Box::new(move |w, snap| {
+            let row = |i: usize| w.get_tool_rows().row_data(i).map(|r| (r.kind.to_string(), r.tone.to_string(), r.detail.to_string())).unwrap_or_default();
+            ok(w.get_tool_rows().row_count() == 6 && row(0).0 == "line" && w.get_tool_subtitle().contains("6"), format!("6 entries, two-line rows (subtitle {:?})", w.get_tool_subtitle()))?;
+            ok(row(1).1 == "bad" && row(1).2.contains("smartd") && row(2).1 == "warn", format!("error red, warning accent ({:?} / {:?})", row(1), row(2)))?;
+            shot(w, snap, "log")?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(w.get_tool_mode() == "report" && w.get_tool_report_title() == "smartd" && w.get_tool_report_verdict_kind() == "bad" && w.get_tool_report_text().contains("Exiting"), format!("A opens the whole entry (title {:?})", w.get_tool_report_title()))?;
+            shot(w, snap, "log-details")?;
             press(w, "b");
-            ok(w.get_screen() == "home", "B B B back to Home".into())?;
+            press(w, "x");
+            ok(w.get_tool_mode() == "menu" && w.get_tool_menu().row_count() == 8, format!("X: 6 views, only this program, Cancel (got {})", w.get_tool_menu().row_count()))?;
+            shot(w, snap, "log-filter")?;
+            press(w, Key::DownArrow);
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            ok(w.get_tool_rows().row_count() == 1 && w.get_tool_subtitle().contains("Errors only"), format!("Errors only: 1 entry (subtitle {:?})", w.get_tool_subtitle()))?;
+            press(w, "x");
+            for _ in 0..6 {
+                press(w, Key::DownArrow);
+            }
+            press(w, "a");
+            let _ = snap;
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            ok(w.get_tool_rows().row_count() == 1 && w.get_tool_subtitle().contains("Only smartmontools"), format!("only this program: smartd's unit (subtitle {:?})", w.get_tool_subtitle()))?;
+            let _ = snap;
+            press(w, "b");
+            press(w, "b");
+            ok(w.get_screen() == "home", "B B back to Home".into())?;
             // volume overlay (pocketterm-keys writes the level; here it is set directly)
             w.set_volume_level(35);
             shot(w, snap, "volume")?;
@@ -889,6 +927,7 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     disks::wire(&window, backend.clone(), mock);
     updates::wire(&window, backend.clone(), mock);
     services::wire(&window, backend.clone(), mock);
+    log::wire(&window, mock);
     let _idle_timer = idle(&window);
     let _volume_timer = volume_overlay(&window);
     let _brightness_timer = brightness_overlay(&window);

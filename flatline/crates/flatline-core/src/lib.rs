@@ -7,6 +7,7 @@ pub mod calc;
 pub mod disks;
 pub mod files;
 pub mod net;
+pub mod journal;
 pub mod services;
 pub mod system;
 pub mod updates;

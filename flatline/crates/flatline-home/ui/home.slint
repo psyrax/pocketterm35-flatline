@@ -288,7 +288,7 @@ export component HomeWindow inherits Window {
             monitor.grab();
         } else if (root.screen == "files") {
             files.grab();
-        } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services") {
+        } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log") {
             tool.grab();
         } else {
             keys.focus();
@@ -561,6 +561,34 @@ export component HomeWindow inherits Window {
         if (key == "services-confirm-stop") { return @tr("Stop {}?", arg); }
         if (key == "services-confirm-disable") { return @tr("Stop starting {} at boot?", arg); }
         if (key == "services-refreshed") { return @tr("Service list refreshed"); }
+        if (key == "System log") { return @tr("System log"); }
+        if (key == "journal: errors, boots, kernel") { return @tr("journal: errors, boots, kernel"); }
+        if (key == "log-reading") { return @tr("Reading the journal..."); }
+        if (key == "log-all") { return @tr("This boot"); }
+        if (key == "log-warnings") { return @tr("Warnings and errors"); }
+        if (key == "log-errors") { return @tr("Errors only"); }
+        if (key == "log-kernel") { return @tr("Kernel"); }
+        if (key == "log-previous") { return @tr("Previous boot"); }
+        if (key == "log-previous-errors") { return @tr("Errors, previous boot"); }
+        if (key == "log-source") { return @tr("Only {}", arg); }
+        if (key == "log-entries") { return @tr("{} entries", arg); }
+        if (key == "log-one") { return @tr("1 entry"); }
+        if (key == "log-latest") { return @tr("latest {}", arg); }
+        if (key == "log-refreshed") { return @tr("Log refreshed"); }
+        if (key == "log-no-previous") { return @tr("No previous boot in the journal"); }
+        if (key == "log-show") { return @tr("Show"); }
+        if (key == "prio-emerg") { return @tr("emergency"); }
+        if (key == "prio-alert") { return @tr("alert"); }
+        if (key == "prio-crit") { return @tr("critical"); }
+        if (key == "prio-err") { return @tr("error"); }
+        if (key == "prio-warning") { return @tr("warning"); }
+        if (key == "prio-notice") { return @tr("notice"); }
+        if (key == "prio-info") { return @tr("info"); }
+        if (key == "prio-debug") { return @tr("debug"); }
+        if (key == "Time") { return @tr("Time"); }
+        if (key == "Priority") { return @tr("Priority"); }
+        if (key == "Unit") { return @tr("Unit"); }
+        if (key == "Boot") { return @tr("Boot"); }
         key
     }
 
@@ -863,7 +891,7 @@ export component HomeWindow inherits Window {
         y: 28px;
         width: root.width;
         height: root.height - 28px;
-        visible: root.screen == "disks" || root.screen == "updates" || root.screen == "services";
+        visible: root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log";
         app: root.screen;
         subtitle: root.tool-subtitle;
         rows: root.tool-rows;

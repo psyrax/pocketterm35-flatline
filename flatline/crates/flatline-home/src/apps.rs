@@ -25,6 +25,7 @@ const APPS: &[(&str, &str, &str, &str, &str)] = &[
     ("disks", "Disks", "disks, SMART health, filesystems", "(o)", "internal"),
     ("updates", "Updates", "check and install system updates", "^", "internal"),
     ("services", "Services", "start, stop, enable at boot", "::", "internal"),
+    ("log", "System log", "journal: errors, boots, kernel", "≡", "internal"),
     ("sono", "Sono", "music from ~/Music and USB", "))", "external"),
     ("kine", "Kine", "video from ~/Videos and USB", "[>", "external"),
 ];

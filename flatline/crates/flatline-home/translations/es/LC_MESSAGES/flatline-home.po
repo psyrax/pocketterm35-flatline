@@ -1023,3 +1023,90 @@ msgstr "instalar todo"
 
 msgid "log"
 msgstr "registro"
+
+msgid "System log"
+msgstr "Registro del sistema"
+
+msgid "journal: errors, boots, kernel"
+msgstr "journal: errores, arranques, kernel"
+
+msgid "Reading the journal..."
+msgstr "Leyendo el journal..."
+
+msgid "This boot"
+msgstr "Este arranque"
+
+msgid "Warnings and errors"
+msgstr "Advertencias y errores"
+
+msgid "Errors only"
+msgstr "Solo errores"
+
+msgid "Previous boot"
+msgstr "Arranque anterior"
+
+msgid "Errors, previous boot"
+msgstr "Errores del arranque anterior"
+
+msgid "Only {}"
+msgstr "Solo {}"
+
+msgid "{} entries"
+msgstr "{} entradas"
+
+msgid "latest {}"
+msgstr "últimas {}"
+
+msgid "Log refreshed"
+msgstr "Registro actualizado"
+
+msgid "No previous boot in the journal"
+msgstr "No hay un arranque anterior en el journal"
+
+msgid "Show"
+msgstr "Mostrar"
+
+msgid "emergency"
+msgstr "emergencia"
+
+msgid "alert"
+msgstr "alerta"
+
+msgid "critical"
+msgstr "crítico"
+
+msgid "error"
+msgstr "error"
+
+msgid "warning"
+msgstr "advertencia"
+
+msgid "notice"
+msgstr "aviso"
+
+msgid "info"
+msgstr "info"
+
+msgid "debug"
+msgstr "depuración"
+
+msgid "Priority"
+msgstr "Prioridad"
+
+msgid "Unit"
+msgstr "Unidad"
+
+msgid "Boot"
+msgstr "Arranque"
+
+msgid "SYSTEM LOG"
+msgstr "REGISTRO"
+
+msgid "Nothing logged for this view. X picks another."
+msgstr "Nada registrado en esta vista. X elige otra."
+
+msgid "filter"
+msgstr "filtrar"
+
+msgid "1 entry"
+msgstr "1 entrada"
