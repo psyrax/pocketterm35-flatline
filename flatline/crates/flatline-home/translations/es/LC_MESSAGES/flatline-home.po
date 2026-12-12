@@ -1341,3 +1341,24 @@ msgstr "Solo con fuente de 5 A, si el Pi avisa que no puede dar 5 A al USB. Apli
 
 msgid "Turn it off if the screen shows garbage while booting. Applies after a restart."
 msgstr "Apágala si la pantalla muestra basura al arrancar. Aplica al reiniciar."
+
+msgid "Accent color"
+msgstr "Color de acento"
+
+msgid "Pink"
+msgstr "Rosa"
+
+msgid "Cyan"
+msgstr "Cian"
+
+msgid "Blue"
+msgstr "Azul"
+
+msgid "Violet"
+msgstr "Violeta"
+
+msgid "Amber"
+msgstr "Ámbar"
+
+msgid "Lime"
+msgstr "Lima"

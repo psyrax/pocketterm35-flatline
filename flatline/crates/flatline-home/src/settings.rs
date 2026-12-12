@@ -79,6 +79,7 @@ fn display_rows(w: &HomeWindow, s: &Settings) -> Vec<SettingRow> {
     let font = CONSOLE_FONTS.iter().find(|(f, _)| *f == s.console_font).map(|(f, c)| format!("{f} ({c})")).unwrap_or_else(|| s.console_font.clone());
     vec![
         row(w, "font", "Console font", &font, "choice", false),
+        row(w, "accent", "Accent color", crate::accent::label(&crate::accent::load()), "choice", false),
         row(w, "tone", "Test sound", "play a tone", "action", false),
         row(w, "", "Sound output", "HDMI (panel)", "info", false),
         row(w, "", "Volume", &volume_text(w), "info", false),
@@ -245,6 +246,12 @@ pub fn wire(window: &HomeWindow, worker: &Worker) {
                         .collect(),
                     &s.fan,
                 ),
+                "accent" => choices(
+                    &w,
+                    "Accent color",
+                    crate::accent::ACCENTS.iter().map(|(id, label, _)| (id.to_string(), tr(&w, label).to_string())).collect(),
+                    &crate::accent::load(),
+                ),
                 "eeprom-psu" => {
                     let psu = s.eeprom.is_some_and(|e| e.0);
                     choices(&w, "USB power", vec![("on".into(), tr(&w, "5 A supply: full USB power").into()), ("off".into(), tr(&w, "standard").into())], if psu { "on" } else { "off" });
@@ -328,6 +335,16 @@ pub fn wire(window: &HomeWindow, worker: &Worker) {
                 "fan" => {
                     l.fan = choice.clone();
                     apply(&worker, &weak, &last, "set-fan-curve", json!({ "preset": choice }));
+                }
+                "accent" => {
+                    if let Some(w) = weak.upgrade() {
+                        crate::accent::apply(&w, &choice);
+                        if let Err(e) = crate::accent::save(&choice) {
+                            eprintln!("flatline-home: accent: {e}");
+                            w.set_settings_error(w.invoke_say("failed".into(), e.into()));
+                        }
+                    }
+                    refresh(&worker, &weak, &last);
                 }
                 "eeprom-psu" | "eeprom-net" => {
                     let (key, on) = if picking.borrow().as_str() == "eeprom-psu" { ("psu-5a", choice == "on") } else { ("no-netinstall", choice == "off") };

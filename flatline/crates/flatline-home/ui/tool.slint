@@ -159,7 +159,7 @@ export component ToolScreen inherits Rectangle {
         y: root.list-y + (i - root.first) * root.row-h;
         width: root.width - self.x - 10px;
         height: root.row-h - 4px;
-        background: on ? #1a1433 : (disk ? Theme.void-2 : transparent);
+        background: on ? Theme.focus : (disk ? Theme.void-2 : transparent);
         border-width: on ? 2px : (disk ? 1px : 0px);
         border-color: on ? Theme.neon : Theme.line;
 
@@ -287,7 +287,7 @@ export component ToolScreen inherits Rectangle {
             y: 44px + i * 34px;
             width: parent.width - 24px;
             height: 30px;
-            background: i == root.menu-current ? #1a1433 : transparent;
+            background: i == root.menu-current ? Theme.focus : transparent;
             border-width: i == root.menu-current ? 2px : 0px;
             border-color: Theme.neon;
             Text {

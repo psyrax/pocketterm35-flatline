@@ -179,7 +179,7 @@ export component AppsScreen inherits Rectangle {
             width: parent.width;
             height: parent.height;
             cut: 12px;
-            panel-fill: on ? #1a1433 : Theme.void-2;
+            panel-fill: on ? Theme.focus : Theme.void-2;
             edge: on ? Theme.neon : Theme.line;
             edge-width: on ? 2px : 1px;
         }
@@ -385,7 +385,7 @@ export component CalcScreen inherits Rectangle {
         y: 116px + Math.floor(i / 4) * 62px;
         width: 146px;
         height: 54px;
-        background: on ? #1a1433 : (k == "=" ? Theme.neon-dim : Theme.void-2);
+        background: on ? Theme.focus : (k == "=" ? Theme.neon-dim : Theme.void-2);
         border-width: on ? 2px : 1px;
         border-color: on ? Theme.neon : Theme.line;
         Text {
@@ -696,7 +696,7 @@ export component ClockScreen inherits Rectangle {
     if root.tab == 2: Rectangle {
         y: 40px;
         height: parent.height - 40px - 28px;
-        background: root.cd-ringing ? #3a0d24 : transparent;
+        background: root.cd-ringing ? Theme.glow : transparent;
         Text {
             y: 60px;
             width: parent.width;
@@ -819,7 +819,7 @@ export component CalendarScreen inherits Rectangle {
         y: 76px + Math.floor(cell / 7) * root.cell-h;
         width: root.cell-w - 8px;
         height: root.cell-h - 6px;
-        background: today ? #1a1433 : Theme.void-2;
+        background: today ? Theme.focus : Theme.void-2;
         border-width: today ? 2px : 1px;
         border-color: today ? Theme.neon : Theme.line-dim;
         Text {

@@ -9,6 +9,7 @@ import { SettingsScreen, SettingRow, TouchTest, KeyTest, Dot } from "settings.sl
 import { FilesScreen, FileRow, FileAction } from "files.slint";
 import { ToolScreen, ToolRow, ReportLine } from "tool.slint";
 import { AppsScreen, AppEntry, CalcScreen, ClockScreen, CalendarScreen, CalMonth, NotesScreen, MonitorScreen, MonitorData } from "apps.slint";
+export { Theme }
 export { WifiRow, DetailLine, SettingRow, Dot, MenuItem, AppEntry, CalMonth, MonitorData }
 
 export struct TileData {
@@ -27,7 +28,7 @@ component Tile inherits Rectangle {
         width: parent.width;
         height: parent.height;
         cut: 14px;
-        panel-fill: root.focused ? #1a1433 : Theme.void-2;
+        panel-fill: root.focused ? Theme.focus : Theme.void-2;
         edge: root.focused ? Theme.neon : Theme.line;
         edge-width: root.focused ? 2px : 1px;
     }
@@ -626,6 +627,13 @@ export component HomeWindow inherits Window {
         if (key == "bt-confirm-forget") { return @tr("Forget {}? It will need pairing again.", arg); }
         if (key == "bt-forgetting") { return @tr("Forgetting {}...", arg); }
         if (key == "bt-forgot") { return @tr("{} forgotten", arg); }
+        if (key == "Accent color") { return @tr("Accent color"); }
+        if (key == "Pink") { return @tr("Pink"); }
+        if (key == "Cyan") { return @tr("Cyan"); }
+        if (key == "Blue") { return @tr("Blue"); }
+        if (key == "Violet") { return @tr("Violet"); }
+        if (key == "Amber") { return @tr("Amber"); }
+        if (key == "Lime") { return @tr("Lime"); }
         if (key == "USB power (after restart)") { return @tr("USB power (after restart)"); }
         if (key == "Net install (after restart)") { return @tr("Net install (after restart)"); }
         if (key == "5 A supply") { return @tr("5 A supply"); }

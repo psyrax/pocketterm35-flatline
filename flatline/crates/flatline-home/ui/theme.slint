@@ -15,9 +15,13 @@ export global Theme {
     out property <color> ink: #eef1fb;
     out property <color> ink-dim: #7d84ad;
     out property <color> ink-faint: #494f78;
-    // The only chrome accent: focus, brackets, status dots
-    out property <color> neon: #ff2f92;
-    out property <color> neon-dim: #7a1f52;
+    // The only chrome accent: focus, brackets, status dots. The user picks it (Display & sound ›
+    // Accent color, src/accent.rs), which sets all four; these are the default, pink.
+    in-out property <color> neon: #ff2f92;
+    in-out property <color> neon-dim: #7a1f52;
+    // Background of the focused row or tile, and of a ringing timer: the accent over the void
+    in-out property <color> focus: #1a1433;
+    in-out property <color> glow: #3a0d24;
     // Reserved: failures only / connected and correct, sparingly
     out property <color> danger: #ff3b3b;
     out property <color> ok: #4be08a;

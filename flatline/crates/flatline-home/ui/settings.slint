@@ -175,7 +175,7 @@ export component SettingsScreen inherits Rectangle {
             height: 40px;
             visible: i >= root.offset && i < root.offset + root.visible-rows;
             property <bool> focused: i == root.current;
-            background: focused ? #1a1433 : transparent;
+            background: focused ? Theme.focus : transparent;
             border-width: focused ? 2px : 0px;
             border-color: Theme.neon;
 

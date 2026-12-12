@@ -35,7 +35,7 @@ component Bars inherits Rectangle {
 component Row inherits Rectangle {
     in property <bool> focused;
     height: 40px;
-    background: focused ? #1a1433 : transparent;
+    background: focused ? Theme.focus : transparent;
     border-width: focused ? 2px : 0px;
     border-color: Theme.neon;
     if root.focused: Rectangle {
@@ -611,7 +611,7 @@ export component PasswordDialog inherits Rectangle {
             for label[k] in [root.show ? @tr("[x] Show password") : @tr("[ ] Show password"), @tr("Connect"), @tr("Cancel")]: Rectangle {
                 height: 32px;
                 property <int> idx: k + 2;
-                background: root.current == idx ? #1a1433 : transparent;
+                background: root.current == idx ? Theme.focus : transparent;
                 border-width: root.current == idx ? 2px : 0px;
                 border-color: Theme.neon;
                 Text {

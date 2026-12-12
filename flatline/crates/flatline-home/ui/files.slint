@@ -167,7 +167,7 @@ export component FilesScreen inherits Rectangle {
         for r[i] in root.roots: Rectangle {
             property <bool> on: i == root.root-index;
             width: label.preferred-width + 18px;
-            background: on ? #1a1433 : transparent;
+            background: on ? Theme.focus : transparent;
             border-width: 1px;
             border-color: on ? Theme.neon : Theme.line;
             label := Text {
@@ -213,7 +213,7 @@ export component FilesScreen inherits Rectangle {
         y: root.list-y + (i - root.first) * root.row-h;
         width: root.width - 20px;
         height: root.row-h - 2px;
-        background: on ? #1a1433 : transparent;
+        background: on ? Theme.focus : transparent;
         border-width: on ? 2px : 0px;
         border-color: Theme.neon;
 
@@ -343,7 +343,7 @@ export component FilesScreen inherits Rectangle {
             y: 44px + i * 34px;
             width: parent.width - 24px;
             height: 30px;
-            background: i == root.menu-current ? #1a1433 : transparent;
+            background: i == root.menu-current ? Theme.focus : transparent;
             border-width: i == root.menu-current ? 2px : 0px;
             border-color: Theme.neon;
             Text {

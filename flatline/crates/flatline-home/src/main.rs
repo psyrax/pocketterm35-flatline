@@ -14,6 +14,7 @@ use slint::{ComponentHandle, Model, SharedString, Timer, TimerMode};
 
 slint::include_modules!();
 
+mod accent;
 mod apps;
 mod disks;
 mod files;
@@ -523,8 +524,35 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             ok(w.get_screen() == "display", "key 3 -> Display & sound".into())
         })),
         (800, Box::new(move |w, snap| {
-            ok(w.get_settings_rows().row_count() == 5, "Display & sound has 5 rows (volume and brightness included)".into())?;
+            ok(w.get_settings_rows().row_count() == 6, "Display & sound has 6 rows (volume and brightness included)".into())?;
             shot(w, snap, "display")?;
+            // Accent color: pick cyan, see it applied and saved, then back to pink
+            press(w, Key::DownArrow);
+            press(w, "a");
+            ok(
+                w.get_overlay() == "choice" && w.get_choice_items().row_count() == accent::ACCENTS.len() + 1 && w.get_choice_current() == 0,
+                format!("A on Accent color opens the colors + Cancel on pink (items {})", w.get_choice_items().row_count()),
+            )?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (600, Box::new(move |w, snap| {
+            let neon = w.global::<Theme>().get_neon();
+            ok((neon.red(), neon.green(), neon.blue()) == (0x22, 0xd3, 0xee), format!("cyan is applied live (neon {neon:?})"))?;
+            ok(accent::load() == "cyan", "and saved for the next start".into())?;
+            ok(w.get_settings_rows().row_data(1).is_some_and(|r| r.id == "accent" && r.value == "Cyan"), "the row shows Cyan".into())?;
+            shot(w, snap, "display-accent-cyan")?;
+            press(w, "a");
+            ok(w.get_choice_current() == 1, "the picker opens on cyan".into())?;
+            shot(w, snap, "display-accent")?;
+            press(w, Key::UpArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (600, Box::new(move |w, _| {
+            let neon = w.global::<Theme>().get_neon();
+            ok(accent::load() == "pink" && neon.red() == 0xff && neon.green() == 0x2f, "back to pink".into())?;
             press(w, "b");
             ok(w.get_screen() == "home", "B goes back to Home".into())
         })),
@@ -979,6 +1007,7 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     };
 
     let window = HomeWindow::new()?;
+    accent::apply(&window, &accent::load());
     select_language();
     window.set_hostname(backend.hostname().into());
     window.set_clock(clock_text());
@@ -1106,6 +1135,8 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
         let dir = std::env::temp_dir().join(format!("flatline-selftest-{}", std::process::id()));
         // SAFETY: set before any other thread reads the environment for notes.
         unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
+        // and the accent the self-test picks is not saved in the real config
+        unsafe { std::env::set_var("XDG_CONFIG_HOME", &dir) };
     }
     if self_test {
         let weak = window.as_weak();
