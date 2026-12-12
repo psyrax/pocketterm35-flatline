@@ -1,0 +1,836 @@
+# Spanish (Latin American, neutral) strings for flatline-home.
+# Source strings are the @tr("...") texts in ui/*.slint; tests/translations.rs checks that
+# every one of them is translated here.
+msgid ""
+msgstr ""
+"Project-Id-Version: flatline-home\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Terminal"
+msgstr "Terminal"
+
+msgid "console on tty2"
+msgstr "consola en tty2"
+
+msgid "Network"
+msgstr "Red"
+
+msgid "Wi-Fi, Ethernet, SSH"
+msgstr "Wi-Fi, Ethernet, SSH"
+
+msgid "Display & sound"
+msgstr "Pantalla y sonido"
+
+msgid "font, volume"
+msgstr "letra, volumen"
+
+msgid "Desktop"
+msgstr "Escritorio"
+
+msgid "window manager"
+msgstr "gestor de ventanas"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "browse and copy"
+msgstr "explorar y copiar"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "time, updates, about"
+msgstr "hora, actualizaciones, acerca de"
+
+msgid "D-PAD"
+msgstr "CRUCETA"
+
+msgid "move"
+msgstr "mover"
+
+msgid "open"
+msgstr "abrir"
+
+msgid "back"
+msgstr "atrás"
+
+msgid "direct"
+msgstr "directo"
+
+msgid "console"
+msgstr "consola"
+
+msgid "{}: not implemented yet"
+msgstr "{}: todavía no está lista"
+
+msgid "Could not do it: {}"
+msgstr "No se pudo: {}"
+
+msgid "power"
+msgstr "energía"
+
+msgid "help"
+msgstr "ayuda"
+
+msgid "POWER"
+msgstr "ENERGÍA"
+
+msgid "Shut down"
+msgstr "Apagar"
+
+msgid "Restart"
+msgstr "Reiniciar"
+
+msgid "Exit to console"
+msgstr "Salir a la consola"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "RESTART?"
+msgstr "¿REINICIAR?"
+
+msgid "SHUT DOWN?"
+msgstr "¿APAGAR?"
+
+msgid "Unsaved work in other sessions is lost."
+msgstr "Se pierde lo que no esté guardado en otras sesiones."
+
+msgid "Restart now"
+msgstr "Reiniciar ya"
+
+msgid "Shut down now"
+msgstr "Apagar ya"
+
+msgid "HOME // KEYS"
+msgstr "INICIO // TECLAS"
+
+msgid "D-pad / arrows"
+msgstr "Cruceta / flechas"
+
+msgid "move between tiles"
+msgstr "moverse entre mosaicos"
+
+msgid "A / Enter"
+msgstr "A / Enter"
+
+msgid "open the tile"
+msgstr "abrir el mosaico"
+
+msgid "B / Esc"
+msgstr "B / Esc"
+
+msgid "back, clear the message"
+msgstr "atrás, borrar el aviso"
+
+msgid "open a tile directly"
+msgstr "abrir un mosaico directo"
+
+msgid "Start / F10"
+msgstr "Start / F10"
+
+msgid "power menu"
+msgstr "menú de energía"
+
+msgid "Select / F1"
+msgstr "Select / F1"
+
+msgid "this help"
+msgstr "esta ayuda"
+
+msgid "leave to the console"
+msgstr "salir a la consola"
+
+msgid "Any key closes this help"
+msgstr "Cualquier tecla cierra la ayuda"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Ethernet"
+msgstr "Ethernet"
+
+msgid "This device"
+msgstr "Este equipo"
+
+msgid "ON"
+msgstr "SÍ"
+
+msgid "OFF"
+msgstr "NO"
+
+msgid "Scan for networks"
+msgstr "Buscar redes"
+
+msgid "connected"
+msgstr "conectada"
+
+msgid "saved"
+msgstr "guardada"
+
+msgid "Other network (hidden)..."
+msgstr "Otra red (oculta)..."
+
+msgid "connect"
+msgstr "conectar"
+
+msgid "details"
+msgstr "detalles"
+
+msgid "forget"
+msgstr "olvidar"
+
+msgid "tab"
+msgstr "pestaña"
+
+msgid "HIDDEN NETWORK"
+msgstr "RED OCULTA"
+
+msgid "network name"
+msgstr "nombre de la red"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "[x] Show password"
+msgstr "[x] Mostrar contraseña"
+
+msgid "[ ] Show password"
+msgstr "[ ] Mostrar contraseña"
+
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Any key closes this"
+msgstr "Cualquier tecla cierra esto"
+
+msgid "Scanning..."
+msgstr "Buscando..."
+
+msgid "Connecting to {}..."
+msgstr "Conectando a {}..."
+
+msgid "Turning Wi-Fi on..."
+msgstr "Encendiendo Wi-Fi..."
+
+msgid "Turning Wi-Fi off..."
+msgstr "Apagando Wi-Fi..."
+
+msgid "Failed: {}"
+msgstr "Falló: {}"
+
+msgid "Wrong password, or the network refused it."
+msgstr "Contraseña incorrecta, o la red la rechazó."
+
+msgid "Signal"
+msgstr "Señal"
+
+msgid "Security"
+msgstr "Seguridad"
+
+msgid "Channel"
+msgstr "Canal"
+
+msgid "Saved"
+msgstr "Guardada"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Gateway"
+msgstr "Puerta de enlace"
+
+msgid "DNS"
+msgstr "DNS"
+
+msgid "MAC"
+msgstr "MAC"
+
+msgid "State"
+msgstr "Estado"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "SSH"
+msgstr "SSH"
+
+msgid "Connect with"
+msgstr "Conectarse con"
+
+msgid "yes"
+msgstr "sí"
+
+msgid "no"
+msgstr "no"
+
+msgid "disconnected"
+msgstr "desconectado"
+
+msgid "connecting"
+msgstr "conectando"
+
+msgid "no cable"
+msgstr "sin cable"
+
+msgid "not present"
+msgstr "no hay"
+
+msgid "active"
+msgstr "activo"
+
+msgid "inactive"
+msgstr "inactivo"
+
+msgid "FORGET NETWORK?"
+msgstr "¿OLVIDAR LA RED?"
+
+msgid "You are connected to it now: the link drops and it will not come back after a restart."
+msgstr "Estás conectado a ella: se corta la conexión y no vuelve después de reiniciar."
+
+msgid "Its saved password is deleted."
+msgstr "Se borra su contraseña guardada."
+
+msgid "Forget"
+msgstr "Olvidar"
+
+msgid "Warning"
+msgstr "Aviso"
+
+msgid "access points with this name disagree on security"
+msgstr "los puntos de acceso con este nombre no coinciden en seguridad"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Diagnostics"
+msgstr "Diagnóstico"
+
+msgid "Time zone"
+msgstr "Zona horaria"
+
+msgid "Network time"
+msgstr "Hora de la red"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "set (change it with passwd)"
+msgstr "puesta (cámbiala con passwd)"
+
+msgid "not set"
+msgstr "sin poner"
+
+msgid "At power-on"
+msgstr "Al encender"
+
+msgid "SSH server"
+msgstr "Servidor SSH"
+
+msgid "on"
+msgstr "encendido"
+
+msgid "off"
+msgstr "apagado"
+
+msgid "I2C (after restart)"
+msgstr "I2C (al reiniciar)"
+
+msgid "SPI (after restart)"
+msgstr "SPI (al reiniciar)"
+
+msgid "Serial port (after restart)"
+msgstr "Puerto serie (al reiniciar)"
+
+msgid "Touch test"
+msgstr "Prueba táctil"
+
+msgid "draw on the screen"
+msgstr "dibuja en la pantalla"
+
+msgid "Key test"
+msgstr "Prueba de teclas"
+
+msgid "see what each key sends"
+msgstr "qué envía cada tecla"
+
+msgid "Console font"
+msgstr "Letra de la consola"
+
+msgid "Test sound"
+msgstr "Probar sonido"
+
+msgid "play a tone"
+msgstr "toca un tono"
+
+msgid "Sound output"
+msgstr "Salida de sonido"
+
+msgid "HDMI (panel)"
+msgstr "HDMI (pantalla)"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "muted"
+msgstr "silenciado"
+
+msgid "Muted"
+msgstr "Silenciado"
+
+msgid "Volume {}%"
+msgstr "Volumen {}%"
+
+msgid "start flatline"
+msgstr "abrir flatline"
+
+msgid "start the console"
+msgstr "abrir la consola"
+
+msgid "off (no remote access)"
+msgstr "apagado (sin acceso remoto)"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Kernel"
+msgstr "Kernel"
+
+msgid "Memory"
+msgstr "Memoria"
+
+msgid "Storage"
+msgstr "Almacenamiento"
+
+msgid "Temperature"
+msgstr "Temperatura"
+
+msgid "Power"
+msgstr "Alimentación"
+
+msgid "Core voltage"
+msgstr "Voltaje del núcleo"
+
+msgid "Bootloader"
+msgstr "Bootloader"
+
+msgid "Uptime"
+msgstr "Encendido desde hace"
+
+msgid "Applying..."
+msgstr "Aplicando..."
+
+msgid "Playing a tone..."
+msgstr "Tocando un tono..."
+
+msgid "change"
+msgstr "cambiar"
+
+msgid "TOUCH TEST // draw anywhere // B or the box closes"
+msgstr "PRUEBA TÁCTIL // dibuja donde sea // B o el recuadro cierra"
+
+msgid "KEY TEST // press keys and buttons // Start twice closes"
+msgstr "PRUEBA DE TECLAS // presiona teclas y botones // Start dos veces cierra"
+
+msgid "Apps"
+msgstr "Apps"
+
+msgid "terminal, tools, media"
+msgstr "terminal, herramientas, medios"
+
+msgid "APPS"
+msgstr "APPS"
+
+msgid "full screen"
+msgstr "pantalla completa"
+
+msgid "press"
+msgstr "presionar"
+
+msgid "type"
+msgstr "escribir"
+
+msgid "clear"
+msgstr "borrar"
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "Stopwatch"
+msgstr "Cronómetro"
+
+msgid "Timer"
+msgstr "Temporizador"
+
+msgid "lap"
+msgstr "vuelta"
+
+msgid "TIME UP"
+msgstr "TIEMPO"
+
+msgid "any key stops it"
+msgstr "cualquier tecla lo detiene"
+
+msgid "running"
+msgstr "corriendo"
+
+msgid "up/down: minutes, left/right: 10 s"
+msgstr "arriba/abajo: minutos, izq/der: 10 s"
+
+msgid "start/pause"
+msgstr "iniciar/pausa"
+
+msgid "reset"
+msgstr "reiniciar"
+
+msgid "Mon"
+msgstr "Lun"
+
+msgid "Tue"
+msgstr "Mar"
+
+msgid "Wed"
+msgstr "Mié"
+
+msgid "Thu"
+msgstr "Jue"
+
+msgid "Fri"
+msgstr "Vie"
+
+msgid "Sat"
+msgstr "Sáb"
+
+msgid "Sun"
+msgstr "Dom"
+
+msgid "month"
+msgstr "mes"
+
+msgid "year"
+msgstr "año"
+
+msgid "today"
+msgstr "hoy"
+
+msgid "NOTES"
+msgstr "NOTAS"
+
+msgid "save and back"
+msgstr "guardar y salir"
+
+msgid "MONITOR"
+msgstr "MONITOR"
+
+msgid "0-85 C; the firmware throttles at 85"
+msgstr "0-85 C; el firmware frena a 85"
+
+msgid "CPU frequency"
+msgstr "Frecuencia del CPU"
+
+msgid "core"
+msgstr "núcleo"
+
+msgid "bash on tty2"
+msgstr "bash en tty2"
+
+msgid "Calculator"
+msgstr "Calculadora"
+
+msgid "+ - * / and parentheses"
+msgstr "+ - * / y paréntesis"
+
+msgid "Clock"
+msgstr "Reloj"
+
+msgid "time, stopwatch, timer"
+msgstr "hora, cronómetro, temporizador"
+
+msgid "Calendar"
+msgstr "Calendario"
+
+msgid "month view"
+msgstr "vista del mes"
+
+msgid "Notes"
+msgstr "Notas"
+
+msgid "one text file, saved on its own"
+msgstr "un archivo de texto, se guarda solo"
+
+msgid "Monitor"
+msgstr "Monitor"
+
+msgid "CPU, temperature, memory"
+msgstr "CPU, temperatura, memoria"
+
+msgid "Sono"
+msgstr "Sono"
+
+msgid "music from ~/Music and USB"
+msgstr "música de ~/Music y USB"
+
+msgid "Kine"
+msgstr "Kine"
+
+msgid "video from ~/Videos and USB"
+msgstr "video de ~/Videos y USB"
+
+msgid "Saved at"
+msgstr "Guardado a las"
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Brightness {}/10"
+msgstr "Brillo {}/10"
+
+msgid "Fan curve"
+msgstr "Curva del ventilador"
+
+msgid "quiet"
+msgstr "silenciosa"
+
+msgid "balanced"
+msgstr "equilibrada"
+
+msgid "cool"
+msgstr "fresca"
+
+msgid "max"
+msgstr "máxima"
+
+msgid "custom"
+msgstr "personalizada"
+
+msgid "no fan"
+msgstr "sin ventilador"
+
+msgid "{} items"
+msgstr "{} elementos"
+
+msgid "Mounting the drive..."
+msgstr "Montando la memoria..."
+
+msgid "Pasted {}"
+msgstr "Pegado: {}"
+
+msgid "Moved {}"
+msgstr "Movido: {}"
+
+msgid "Deleted {}"
+msgstr "Borrado: {}"
+
+msgid "Delete {}?"
+msgstr "¿Borrar {}?"
+
+msgid "Delete the folder {} and everything in it?"
+msgstr "¿Borrar la carpeta {} y todo lo que contiene?"
+
+msgid "Ejecting {}..."
+msgstr "Expulsando {}..."
+
+msgid "{} can be unplugged now"
+msgstr "Ya puedes desconectar {}"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Paste here"
+msgstr "Pegar aquí"
+
+msgid "Rename"
+msgstr "Renombrar"
+
+msgid "New folder"
+msgstr "Carpeta nueva"
+
+msgid "Delete"
+msgstr "Borrar"
+
+msgid "Eject drive"
+msgstr "Expulsar memoria"
+
+msgid "FILES"
+msgstr "ARCHIVOS"
+
+msgid "hidden shown"
+msgstr "ocultos visibles"
+
+msgid "(empty folder)"
+msgstr "(carpeta vacía)"
+
+msgid "Clipboard: {}"
+msgstr "Portapapeles: {}"
+
+msgid "up"
+msgstr "subir"
+
+msgid "actions"
+msgstr "acciones"
+
+msgid "hidden"
+msgstr "ocultos"
+
+msgid "drive"
+msgstr "unidad"
+
+msgid "ok"
+msgstr "aceptar"
+
+msgid "cancel"
+msgstr "cancelar"
+
+msgid "This folder"
+msgstr "Esta carpeta"
+
+msgid "A: delete      B: keep"
+msgstr "A: borrar      B: conservar"
+
+msgid "Enter: ok      Esc: cancel"
+msgstr "Enter: aceptar      Esc: cancelar"
+
+msgid "1 item"
+msgstr "1 elemento"
+
+msgid "Mounted read-only: the drive did not mount normally (Windows left NTFS dirty?)"
+msgstr "Montada en solo lectura: no montó normal (¿Windows dejó el NTFS sucio?)"
+
+msgid "Disks"
+msgstr "Discos"
+
+msgid "disks, SMART health, filesystems"
+msgstr "discos, salud SMART, sistemas de archivos"
+
+msgid "Health (SMART)"
+msgstr "Salud (SMART)"
+
+msgid "Read speed"
+msgstr "Velocidad de lectura"
+
+msgid "Check filesystem"
+msgstr "Revisar sistema de archivos"
+
+msgid "SMART: PASSED"
+msgstr "SMART: APROBADO"
+
+msgid "SMART: FAILED — copy your data off this disk"
+msgstr "SMART: FALLA — saca tus datos de este disco"
+
+msgid "SMART not available"
+msgstr "SMART no disponible"
+
+msgid "SMART is not available for this device or through this USB adapter"
+msgstr "SMART no está disponible para este dispositivo o a través de este adaptador USB"
+
+msgid "SMART is not available for this device"
+msgstr "SMART no está disponible para este dispositivo"
+
+msgid "smartctl gave no readable answer"
+msgstr "smartctl no dio una respuesta legible"
+
+msgid "256 MiB read from the start of the disk, bypassing the cache."
+msgstr "256 MiB leídos del inicio del disco, sin pasar por la caché."
+
+msgid "Clean"
+msgstr "Limpio"
+
+msgid "Tool"
+msgstr "Herramienta"
+
+msgid "Firmware"
+msgstr "Firmware"
+
+msgid "Powered on"
+msgstr "Encendido"
+
+msgid "Power cycles"
+msgstr "Ciclos de encendido"
+
+msgid "Critical warning"
+msgstr "Aviso crítico"
+
+msgid "Life used"
+msgstr "Vida usada"
+
+msgid "Spare"
+msgstr "Reserva"
+
+msgid "Media errors"
+msgstr "Errores de medio"
+
+msgid "Error log entries"
+msgstr "Entradas en el registro de errores"
+
+msgid "Reallocated sectors"
+msgstr "Sectores reasignados"
+
+msgid "Reported uncorrectable"
+msgstr "Incorregibles reportados"
+
+msgid "Command timeouts"
+msgstr "Comandos sin respuesta"
+
+msgid "Pending sectors"
+msgstr "Sectores pendientes"
+
+msgid "Offline uncorrectable"
+msgstr "Incorregibles (offline)"
+
+msgid "CRC errors (cable)"
+msgstr "Errores CRC (cable)"
+
+msgid "Life left (SSD)"
+msgstr "Vida restante (SSD)"
+
+msgid "Disk list refreshed"
+msgstr "Lista de discos actualizada"
+
+msgid "{} is mounted: eject it in Files first"
+msgstr "{} está montada: expúlsala primero en Archivos"
+
+msgid "Reading SMART from {}..."
+msgstr "Leyendo SMART de {}..."
+
+msgid "Reading 256 MiB from {}..."
+msgstr "Leyendo 256 MiB de {}..."
+
+msgid "Checking {} (read-only, can take minutes)..."
+msgstr "Revisando {} (solo lectura, puede tardar minutos)..."
+
+msgid "{} sequential read"
+msgstr "{} de lectura secuencial"
+
+msgid "Problems found (exit code {})"
+msgstr "Se encontraron problemas (código de salida {})"
+
+msgid "DISKS"
+msgstr "DISCOS"
+
+msgid "read-only checks: nothing is written to the disks"
+msgstr "revisiones de solo lectura: no se escribe nada en los discos"
+
+msgid "No disks found."
+msgstr "No se encontraron discos."
+
+msgid "check"
+msgstr "revisar"
+
+msgid "refresh"
+msgstr "actualizar"
+
+msgid "close"
+msgstr "cerrar"
+
+msgid "SD card"
+msgstr "Tarjeta SD"

@@ -1,0 +1,393 @@
+// Generic settings screen with tabs (L/R), used by System and Display & sound.
+// Rust fills the rows of the current tab; A on a row calls activated(row).
+// Fills the area under the status bar: 640x452, with its own key hints.
+
+import { Theme, Hint, KeyCap } from "theme.slint";
+
+export struct SettingRow {
+    id: string,
+    label: string,
+    value: string,
+    // "info" (read-only), "action", "toggle", "choice"
+    kind: string,
+    on: bool,          // toggles
+}
+
+export struct Dot {
+    x: length,
+    y: length,
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> tab: 0;
+    in property <[SettingRow]> rows;
+    in property <string> busy-text;
+    in property <string> error-text;
+    in-out property <int> current: 0;
+    property <int> offset: 0;
+    property <int> visible-rows: 9;
+
+    callback activated(SettingRow);
+    callback tab-changed(int);
+    callback back();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    public function reset() {
+        root.current = 0;
+        root.offset = 0;
+    }
+
+    function move(step: int) {
+        root.current = max(0, min(root.rows.length - 1, root.current + step));
+        if (root.current < root.offset) {
+            root.offset = root.current;
+        }
+        if (root.current >= root.offset + root.visible-rows) {
+            root.offset = root.current - root.visible-rows + 1;
+        }
+    }
+
+    function set-tab(t: int) {
+        if (root.tabs.length == 0) {
+            return;
+        }
+        root.tab = max(0, min(root.tabs.length - 1, t));
+        root.reset();
+        root.tab-changed(root.tab);
+    }
+
+    function activate() {
+        if (root.current < root.rows.length && root.rows[root.current].kind != "info") {
+            root.activated(root.rows[root.current]);
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.move(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move(1);
+                return accept;
+            }
+            if (event.text == "l" || event.text == "L" || event.text == Key.LeftArrow) {
+                root.set-tab(root.tab - 1);
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R" || event.text == Key.RightArrow) {
+                root.set-tab(root.tab + 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.activate();
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Tabs
+    Rectangle {
+        y: 0;
+        height: 36px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+            if root.tabs.length > 1: VerticalLayout {
+                alignment: center;
+                KeyCap {
+                    label: "L";
+                }
+            }
+            for name[t] in root.tabs: Rectangle {
+                width: label.preferred-width + 24px;
+                label := Text {
+                    text: name;
+                    font-family: Theme.display-font;
+                    font-weight: 700;
+                    font-size: 15px;
+                    letter-spacing: 0.8px;
+                    color: t == root.tab ? Theme.neon : Theme.ink-dim;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                if t == root.tab: Rectangle {
+                    y: parent.height - 3px;
+                    height: 2px;
+                    background: Theme.neon;
+                }
+                TouchArea {
+                    clicked => {
+                        root.set-tab(t);
+                    }
+                }
+            }
+            if root.tabs.length > 1: VerticalLayout {
+                alignment: center;
+                KeyCap {
+                    label: "R";
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if root.busy-text != "" || root.error-text != "": Text {
+                text: root.busy-text != "" ? root.busy-text : root.error-text;
+                font-family: Theme.data-font;
+                font-size: 13px;
+                color: root.busy-text != "" ? Theme.neon : Theme.danger;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                overflow: elide;
+                max-width: 300px;
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line-dim;
+        }
+    }
+
+    // Rows
+    Rectangle {
+        x: 12px;
+        y: 42px;
+        width: parent.width - 24px;
+        height: root.visible-rows * 42px;
+        clip: true;
+        for row[i] in root.rows: Rectangle {
+            y: (i - root.offset) * 42px;
+            height: 40px;
+            visible: i >= root.offset && i < root.offset + root.visible-rows;
+            property <bool> focused: i == root.current;
+            background: focused ? #1a1433 : transparent;
+            border-width: focused ? 2px : 0px;
+            border-color: Theme.neon;
+
+            if focused: Rectangle {
+                x: 0;
+                width: 4px;
+                background: Theme.neon;
+            }
+            Text {
+                x: 16px;
+                width: 210px;
+                text: row.label;
+                font-size: 15px;
+                color: row.kind == "info" ? Theme.ink-dim : Theme.ink;
+                vertical-alignment: center;
+                height: parent.height;
+                overflow: elide;
+            }
+
+            // value or toggle
+            if row.kind != "toggle": Text {
+                x: 236px;
+                width: parent.width - 236px - 30px;
+                text: row.value;
+                font-family: Theme.data-font;
+                font-size: 15px;
+                color: Theme.ink;
+                vertical-alignment: center;
+                height: parent.height;
+                overflow: elide;
+            }
+            if row.kind == "toggle": Rectangle {
+                x: parent.width - 96px;
+                y: 9px;
+                width: 80px;
+                height: 22px;
+                border-width: 1px;
+                border-color: row.on ? Theme.ok : Theme.ink-faint;
+                Text {
+                    text: row.on ? @tr("ON") : @tr("OFF");
+                    font-family: Theme.data-font;
+                    font-size: 13px;
+                    color: row.on ? Theme.ok : Theme.ink-dim;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            // choices and actions get a chevron
+            if row.kind == "choice" || row.kind == "action": Text {
+                x: parent.width - 22px;
+                text: ">";
+                font-family: Theme.data-font;
+                font-size: 16px;
+                color: focused ? Theme.neon : Theme.ink-faint;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.current = i;
+                    root.activate();
+                }
+            }
+        }
+    }
+
+    // Key hints
+    Rectangle {
+        y: parent.height - 28px;
+        height: 28px;
+        background: Theme.void;
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 14px;
+            Hint {
+                key: "A";
+                action: @tr("change");
+            }
+
+            if root.tabs.length > 1: Hint {
+                key: "L/R";
+                action: @tr("tab");
+            }
+            Hint {
+                key: "B";
+                action: @tr("back");
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Hint {
+                key: "SELECT";
+                action: @tr("help");
+            }
+        }
+    }
+}
+
+// Touch test: draws a dot where the screen is touched. B / Esc or the corner box closes it.
+export component TouchTest inherits Rectangle {
+    in property <[Dot]> points;
+    callback touched(length, length);
+    callback closed();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    background: Theme.void;
+
+    for p in root.points: Rectangle {
+        x: p.x - 4px;
+        y: p.y - 4px;
+        width: 8px;
+        height: 8px;
+        background: Theme.neon;
+    }
+
+    Text {
+        x: 20px;
+        y: 20px;
+        text: @tr("TOUCH TEST // draw anywhere // B or the box closes");
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.ink-dim;
+    }
+
+    area := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.touched(self.mouse-x, self.mouse-y);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.touched(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 72px;
+        y: 8px;
+        width: 64px;
+        height: 64px;
+        border-width: 2px;
+        border-color: Theme.neon;
+        Text {
+            text: "X";
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 22px;
+            color: Theme.neon;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                root.closed();
+            }
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == "b" || event.text == "B") {
+                root.closed();
+            }
+            accept
+        }
+    }
+}
+
+// Key test: shows the last keys with their codes. Start twice in a row closes it.
+export component KeyTest inherits Rectangle {
+    in property <[string]> lines;
+    background: Theme.void;
+    VerticalLayout {
+        padding: 28px;
+        spacing: 8px;
+        Text {
+            text: @tr("KEY TEST // press keys and buttons // Start twice closes");
+            font-family: Theme.data-font;
+            font-size: 13px;
+            color: Theme.ink-dim;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        for line[i] in root.lines: Text {
+            text: line;
+            font-family: Theme.data-font;
+            font-size: 18px;
+            color: i == 0 ? Theme.neon : Theme.ink;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}

@@ -1,0 +1,1105 @@
+// The Apps tile: a launcher grid and the built-in apps (calculator, clock, calendar, notes, monitor).
+// Every screen fills the area under the status bar
+// (640x452) with its own key hints, and goes back with B / Esc (Esc only where letters type text).
+
+import { Theme, Chamfer, Brackets, Hint, KeyCap } from "theme.slint";
+
+export struct AppEntry {
+    id: string,
+    title: string,
+    subtitle: string,
+    glyph: string,
+    // "internal": a screen here; "external": flatline-session runs it with home closed
+    kind: string,
+}
+
+export struct CalMonth {
+    title: string,
+    // weekday of the 1st, Monday = 0
+    first: int,
+    days: int,
+    // day of the month that is today, or 0 when today is in another month
+    today: int,
+}
+
+export struct MonitorData {
+    cores: [float],
+    freq: string,
+    cap: string,
+    governor: string,
+    temp: string,
+    temp-ratio: float,
+    memory: string,
+    memory-ratio: float,
+    storage: string,
+    storage-ratio: float,
+    load: string,
+    uptime: string,
+}
+
+export component Hints inherits Rectangle {
+    in property <[{key: string, action: string}]> items;
+    height: 28px;
+    background: Theme.void;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+        for h in root.items: Hint {
+            key: h.key;
+            action: h.action;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component Title inherits Text {
+    font-family: Theme.display-font;
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 1.2px;
+    color: Theme.ink;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Launcher: 4 columns x 2 rows
+
+export component AppsScreen inherits Rectangle {
+    in property <[AppEntry]> apps;
+    in-out property <int> current: 0;
+    callback launch(AppEntry);
+    callback back();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    property <int> columns: 4;
+
+    function move(dx: int, dy: int) {
+        root.current = max(0, min(root.apps.length - 1, root.current + dx + dy * root.columns));
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.move(-1, 0);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.move(1, 0);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.move(0, -1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move(0, 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.launch(root.apps[root.current]);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: @tr("APPS");
+    }
+
+    Text {
+        x: 90px;
+        y: 14px;
+        text: root.current < root.apps.length ? root.apps[root.current].subtitle : "";
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.ink-dim;
+    }
+
+    // Two rows of tall tiles while they fit; with more apps the tiles get shorter.
+    property <int> rows: Math.ceil(root.apps.length / root.columns);
+    property <length> tile-h: Math.min(170px, (root.height - 44px - 28px - 6px) / Math.max(1, root.rows) - 12px);
+    property <bool> compact: root.tile-h < 150px;
+
+    for app[i] in root.apps: Rectangle {
+        property <bool> on: i == root.current;
+        x: 16px + Math.mod(i, root.columns) * 154px;
+        y: 44px + Math.floor(i / root.columns) * (root.tile-h + 12px);
+        width: 146px;
+        height: root.tile-h;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 12px;
+            panel-fill: on ? #1a1433 : Theme.void-2;
+            edge: on ? Theme.neon : Theme.line;
+            edge-width: on ? 2px : 1px;
+        }
+
+        if on: Brackets {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            arm: 12px;
+        }
+
+        Text {
+            y: root.compact ? 6px : 30px;
+            width: parent.width;
+            height: root.compact ? parent.height - 56px : 70px;
+            text: app.glyph;
+            font-family: Theme.data-font;
+            font-size: root.compact ? 32px : 44px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: on ? Theme.neon : Theme.ink-dim;
+        }
+
+        Text {
+            y: root.compact ? parent.height - 46px : 112px;
+            width: parent.width;
+            text: app.title;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: root.compact ? 15px : 16px;
+            horizontal-alignment: center;
+            color: on ? Theme.ink : Theme.ink-dim;
+        }
+
+        if app.kind == "external": Text {
+            y: root.compact ? parent.height - 22px : 138px;
+            width: parent.width;
+            text: @tr("full screen");
+            font-family: Theme.data-font;
+            font-size: 11px;
+            horizontal-alignment: center;
+            color: Theme.ink-faint;
+        }
+
+        TouchArea {
+            clicked => {
+                root.current = i;
+                root.launch(app);
+            }
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: [
+            { key: "A", action: @tr("open") },
+            { key: "B", action: @tr("back") },
+        ];
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calculator. Rust evaluates (calc-eval); the screen only edits the expression.
+
+export component CalcScreen inherits Rectangle {
+    in-out property <string> expr;
+    in property <string> preview;
+    in-out property <string> result;
+    in-out property <int> current: 0;
+    callback evaluate(string);
+    // the expression without its last character (Slint strings cannot be sliced)
+    pure callback drop-last(string) -> string;
+    callback back();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    // 4 columns x 5 rows
+    property <[string]> keys: ["C", "(", ")", "/", "7", "8", "9", "*", "4", "5", "6", "-", "1", "2", "3", "+", "0", ".", "<", "="];
+
+    function press(k: string) {
+        if (k == "C") {
+            root.expr = "";
+            root.result = "";
+        } else if (k == "<") {
+            root.result = "";
+            // drop the last character
+            root.expr = root.drop-last(root.expr);
+        } else if (k == "=") {
+            root.evaluate(root.expr);
+        } else {
+            if (root.result != "") {
+                // after "=": an operator continues from the result, a digit starts over
+                root.expr = (k == "+" || k == "-" || k == "*" || k == "/") ? root.result : "";
+                root.result = "";
+            }
+            root.expr += k;
+        }
+    }
+
+    function move(dx: int, dy: int) {
+        root.current = max(0, min(root.keys.length - 1, root.current + dx + dy * 4));
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.move(-1, 0);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.move(1, 0);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.move(0, -1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move(0, 1);
+                return accept;
+            }
+            if (event.text == "a" || event.text == "A" || event.text == " ") {
+                root.press(root.keys[root.current]);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == "=") {
+                root.press("=");
+                return accept;
+            }
+            if (event.text == Key.Backspace) {
+                root.press("<");
+                return accept;
+            }
+            if (event.text == "c" || event.text == "C" || event.text == Key.Delete) {
+                root.press("C");
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            if (event.text == "x" || event.text == "X") {
+                root.press("*");
+                return accept;
+            }
+            if (event.text == "0" || event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4"
+                || event.text == "5" || event.text == "6" || event.text == "7" || event.text == "8" || event.text == "9"
+                || event.text == "+" || event.text == "-" || event.text == "*" || event.text == "/" || event.text == "."
+                || event.text == "(" || event.text == ")") {
+                root.press(event.text);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Display
+    Rectangle {
+        x: 16px;
+        y: 10px;
+        width: parent.width - 32px;
+        height: 96px;
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 12px;
+            panel-fill: Theme.void-2;
+            edge: Theme.line;
+        }
+
+        Text {
+            x: 16px;
+            y: 10px;
+            width: parent.width - 32px;
+            text: root.expr == "" ? "0" : root.expr;
+            font-family: Theme.data-font;
+            font-size: 22px;
+            color: root.result == "" ? Theme.ink : Theme.ink-dim;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+
+        Text {
+            x: 16px;
+            y: 44px;
+            width: parent.width - 32px;
+            text: root.result != "" ? "= " + root.result : root.preview;
+            font-family: Theme.data-font;
+            font-size: root.result != "" ? 36px : 22px;
+            color: root.result == "Error" ? Theme.danger : (root.result != "" ? Theme.neon : Theme.ink-faint);
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+    }
+
+    for k[i] in root.keys: Rectangle {
+        property <bool> on: i == root.current;
+        property <bool> op: k == "/" || k == "*" || k == "-" || k == "+" || k == "=";
+        x: 16px + Math.mod(i, 4) * 154px;
+        y: 116px + Math.floor(i / 4) * 62px;
+        width: 146px;
+        height: 54px;
+        background: on ? #1a1433 : (k == "=" ? Theme.neon-dim : Theme.void-2);
+        border-width: on ? 2px : 1px;
+        border-color: on ? Theme.neon : Theme.line;
+        Text {
+            text: k == "<" ? "DEL" : (k == "*" ? "×" : (k == "/" ? "÷" : k));
+            font-family: Theme.data-font;
+            font-size: 24px;
+            color: op ? Theme.neon : Theme.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                root.current = i;
+                root.press(k);
+            }
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: [
+            { key: "A", action: @tr("press") },
+            { key: "0-9 + - * /", action: @tr("type") },
+            { key: "Enter", action: "=" },
+            { key: "C", action: @tr("clear") },
+            { key: "B", action: @tr("back") },
+        ];
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clock: time, stopwatch, countdown. now-ms comes from Rust (monotonic milliseconds).
+
+export component ClockScreen inherits Rectangle {
+    in property <string> time;
+    in property <string> seconds;
+    in property <string> date;
+    in property <string> zone;
+    pure callback now-ms() -> float;
+    callback timer-done();
+    callback back();
+
+    in-out property <int> tab: 0;
+    // stopwatch
+    in-out property <bool> sw-running;
+    in-out property <float> sw-start;
+    in-out property <float> sw-acc;
+    in-out property <float> sw-shown;
+    in-out property <[string]> laps: [];
+    in-out property <int> lap-count: 0;
+    // countdown (ms)
+    in-out property <float> cd-set: 300000;
+    in-out property <bool> cd-running;
+    in-out property <float> cd-end;
+    in-out property <float> cd-left: 300000;
+    in-out property <bool> cd-ringing;
+
+    public function grab() {
+        scope.focus();
+    }
+
+    pure function two(n: int) -> string {
+        n < 10 ? "0" + n : "" + n
+    }
+
+    pure function fmt(ms: float, tenths: bool) -> string {
+        if (tenths) {
+            return root.two(Math.floor(ms / 60000)) + ":" + root.two(Math.mod(Math.floor(ms / 1000), 60)) + "." + Math.mod(Math.floor(ms / 100), 10);
+        }
+        let s = Math.ceil(ms / 1000);
+        return root.two(Math.floor(s / 60)) + ":" + root.two(Math.mod(s, 60));
+    }
+
+    // Ticks only while something runs: no redraws otherwise.
+    Timer {
+        interval: 100ms;
+        running: (root.sw-running || root.cd-running || root.cd-ringing) && root.visible;
+        triggered => {
+            if (root.sw-running) {
+                root.sw-shown = root.sw-acc + root.now-ms() - root.sw-start;
+            }
+            if (root.cd-running) {
+                root.cd-left = max(0, root.cd-end - root.now-ms());
+                if (root.cd-left <= 0) {
+                    root.cd-running = false;
+                    root.cd-ringing = true;
+                    root.timer-done();
+                }
+            }
+        }
+    }
+
+    function set-tab(t: int) {
+        root.tab = Math.mod(t + 3, 3);
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == "l" || event.text == "L") {
+                root.set-tab(root.tab - 1);
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R") {
+                root.set-tab(root.tab + 1);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            if (root.tab == 1) {
+                if (event.text == "a" || event.text == "A" || event.text == Key.Return || event.text == " ") {
+                    if (root.sw-running) {
+                        root.sw-acc += root.now-ms() - root.sw-start;
+                        root.sw-shown = root.sw-acc;
+                        root.sw-running = false;
+                    } else {
+                        root.sw-start = root.now-ms();
+                        root.sw-running = true;
+                    }
+                    return accept;
+                }
+                if ((event.text == "x" || event.text == "X") && root.sw-running) {
+                    root.lap-count += 1;
+                    root.laps = [root.fmt(root.sw-shown, true), root.laps[0], root.laps[1], root.laps[2], root.laps[3]];
+                    return accept;
+                }
+                if (event.text == "y" || event.text == "Y") {
+                    root.sw-running = false;
+                    root.sw-acc = 0;
+                    root.sw-shown = 0;
+                    root.laps = [];
+                    root.lap-count = 0;
+                    return accept;
+                }
+            }
+            if (root.tab == 2) {
+                if (root.cd-ringing) {
+                    root.cd-ringing = false;
+                    root.cd-left = root.cd-set;
+                    return accept;
+                }
+                if (!root.cd-running) {
+                    if (event.text == Key.UpArrow) {
+                        root.cd-set = min(99 * 60000, root.cd-set + 60000);
+                        root.cd-left = root.cd-set;
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        root.cd-set = max(60000, root.cd-set - 60000);
+                        root.cd-left = root.cd-set;
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow) {
+                        root.cd-set = min(99 * 60000, root.cd-set + 10000);
+                        root.cd-left = root.cd-set;
+                        return accept;
+                    }
+                    if (event.text == Key.LeftArrow) {
+                        root.cd-set = max(10000, root.cd-set - 10000);
+                        root.cd-left = root.cd-set;
+                        return accept;
+                    }
+                }
+                if (event.text == "a" || event.text == "A" || event.text == Key.Return || event.text == " ") {
+                    if (root.cd-running) {
+                        root.cd-left = max(0, root.cd-end - root.now-ms());
+                        root.cd-running = false;
+                    } else if (root.cd-left > 0) {
+                        root.cd-end = root.now-ms() + root.cd-left;
+                        root.cd-running = true;
+                    }
+                    return accept;
+                }
+                if (event.text == "y" || event.text == "Y") {
+                    root.cd-running = false;
+                    root.cd-left = root.cd-set;
+                    return accept;
+                }
+            }
+            return reject;
+        }
+    }
+
+    // Tabs
+    HorizontalLayout {
+        y: 0;
+        height: 36px;
+        padding-left: 12px;
+        spacing: 6px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            KeyCap {
+                label: "L";
+            }
+        }
+
+        for name[t] in [@tr("Time"), @tr("Stopwatch"), @tr("Timer")]: Rectangle {
+            width: label.preferred-width + 24px;
+            label := Text {
+                text: name;
+                font-family: Theme.display-font;
+                font-weight: 700;
+                font-size: 15px;
+                color: t == root.tab ? Theme.neon : Theme.ink-dim;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+
+            if t == root.tab: Rectangle {
+                y: parent.height - 3px;
+                height: 2px;
+                background: Theme.neon;
+            }
+            TouchArea {
+                clicked => {
+                    root.set-tab(t);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            KeyCap {
+                label: "R";
+            }
+        }
+    }
+
+    Rectangle {
+        y: 36px;
+        height: 1px;
+        background: Theme.line-dim;
+    }
+
+    // Time
+    if root.tab == 0: Rectangle {
+        y: 40px;
+        height: parent.height - 40px - 28px;
+        Text {
+            y: 70px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.time;
+            font-family: Theme.data-font;
+            font-size: 120px;
+            color: Theme.ink;
+        }
+
+        Text {
+            x: (parent.width + 420px) / 2;
+            y: 160px;
+            text: root.seconds;
+            font-family: Theme.data-font;
+            font-size: 32px;
+            color: Theme.neon;
+        }
+
+        Text {
+            y: 240px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.date;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 22px;
+            color: Theme.ink-dim;
+        }
+
+        Text {
+            y: 280px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.zone;
+            font-family: Theme.data-font;
+            font-size: 14px;
+            color: Theme.ink-faint;
+        }
+    }
+
+    // Stopwatch
+    if root.tab == 1: Rectangle {
+        y: 40px;
+        height: parent.height - 40px - 28px;
+        Text {
+            y: 50px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.fmt(root.sw-shown, true);
+            font-family: Theme.data-font;
+            font-size: 96px;
+            color: root.sw-running ? Theme.neon : Theme.ink;
+        }
+
+        for lap[i] in root.laps: Text {
+            y: 190px + i * 30px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: lap == "" ? "" : (@tr("lap") + " " + (root.lap-count - i) + "   " + lap);
+            font-family: Theme.data-font;
+            font-size: 20px;
+            color: i == 0 ? Theme.ink : Theme.ink-dim;
+        }
+    }
+
+    // Countdown
+    if root.tab == 2: Rectangle {
+        y: 40px;
+        height: parent.height - 40px - 28px;
+        background: root.cd-ringing ? #3a0d24 : transparent;
+        Text {
+            y: 60px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.cd-ringing ? @tr("TIME UP") : root.fmt(root.cd-left, false);
+            font-family: root.cd-ringing ? Theme.display-font : Theme.data-font;
+            font-weight: 700;
+            font-size: 96px;
+            color: root.cd-ringing || root.cd-running ? Theme.neon : Theme.ink;
+        }
+
+        Text {
+            y: 220px;
+            width: parent.width;
+            horizontal-alignment: center;
+            text: root.cd-ringing ? @tr("any key stops it") : (root.cd-running ? @tr("running") : @tr("up/down: minutes, left/right: 10 s"));
+            font-family: Theme.data-font;
+            font-size: 15px;
+            color: Theme.ink-dim;
+        }
+
+        // progress
+        Rectangle {
+            x: 100px;
+            y: 270px;
+            width: parent.width - 200px;
+            height: 4px;
+            background: Theme.line-dim;
+            Rectangle {
+                x: 0;
+                width: parent.width * (root.cd-set > 0 ? root.cd-left / root.cd-set : 0);
+                background: Theme.neon;
+            }
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: root.tab == 0 ? [{ key: "L/R", action: @tr("tab") }, { key: "B", action: @tr("back") }]
+            : root.tab == 1 ? [{ key: "A", action: @tr("start/pause") }, { key: "X", action: @tr("lap") }, { key: "Y", action: @tr("reset") }, { key: "L/R", action: @tr("tab") }, { key: "B", action: @tr("back") }]
+            : [{ key: "A", action: @tr("start/pause") }, { key: "Y", action: @tr("reset") }, { key: "L/R", action: @tr("tab") }, { key: "B", action: @tr("back") }];
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Calendar: one month; Rust gives the month's shape.
+
+export component CalendarScreen inherits Rectangle {
+    in property <CalMonth> month;
+    // months away from the current one
+    in-out property <int> offset: 0;
+    callback changed(int);
+    callback back();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    function go(o: int) {
+        root.offset = o;
+        root.changed(o);
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow || event.text == "l" || event.text == "L") {
+                root.go(root.offset - 1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == "r" || event.text == "R") {
+                root.go(root.offset + 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.go(root.offset - 12);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.go(root.offset + 12);
+                return accept;
+            }
+            if (event.text == "a" || event.text == "A" || event.text == Key.Return || event.text == " ") {
+                root.go(0);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: root.month.title;
+        font-size: 22px;
+    }
+
+    property <length> cell-w: 84px;
+    property <length> cell-h: 54px;
+    property <length> left: (root.width - 7 * root.cell-w) / 2;
+
+    for d[i] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")]: Text {
+        x: root.left + i * root.cell-w;
+        y: 50px;
+        width: root.cell-w;
+        horizontal-alignment: center;
+        text: d;
+        font-family: Theme.data-font;
+        font-size: 14px;
+        color: i >= 5 ? Theme.neon-dim : Theme.ink-dim;
+    }
+
+    for n[i] in root.month.days: Rectangle {
+        property <int> cell: i + root.month.first;
+        property <bool> today: i + 1 == root.month.today;
+        x: root.left + Math.mod(cell, 7) * root.cell-w + 4px;
+        y: 76px + Math.floor(cell / 7) * root.cell-h;
+        width: root.cell-w - 8px;
+        height: root.cell-h - 6px;
+        background: today ? #1a1433 : Theme.void-2;
+        border-width: today ? 2px : 1px;
+        border-color: today ? Theme.neon : Theme.line-dim;
+        Text {
+            text: i + 1;
+            font-family: Theme.data-font;
+            font-size: 20px;
+            color: today ? Theme.neon : (Math.mod(cell, 7) >= 5 ? Theme.ink-dim : Theme.ink);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: [
+            { key: "L/R", action: @tr("month") },
+            { key: "UP/DN", action: @tr("year") },
+            { key: "A", action: @tr("today") },
+            { key: "B", action: @tr("back") },
+        ];
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Notes: one text file. Letters type, so only Esc (or Start) leaves.
+
+export component NotesScreen inherits Rectangle {
+    in-out property <string> text;
+    in property <string> status;
+    in property <bool> status-is-error;
+    callback edited(string);
+    callback back();
+
+    public function grab() {
+        input.focus();
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: @tr("NOTES");
+    }
+
+    Text {
+        x: 110px;
+        y: 14px;
+        width: parent.width - 126px;
+        text: root.status;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: root.status-is-error ? Theme.danger : Theme.ink-faint;
+        horizontal-alignment: right;
+    }
+
+    Rectangle {
+        x: 16px;
+        y: 42px;
+        width: parent.width - 32px;
+        height: parent.height - 42px - 28px - 10px;
+        background: Theme.void-2;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+
+        flick := Flickable {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: parent.height - 16px;
+            content-height: max(self.height, input.preferred-height);
+            input := TextInput {
+                width: flick.width;
+                single-line: false;
+                wrap: word-wrap;
+                text <=> root.text;
+                font-family: Theme.data-font;
+                font-size: 17px;
+                color: Theme.ink;
+                selection-background-color: Theme.neon-dim;
+                edited => {
+                    root.edited(self.text);
+                }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.back();
+                        return accept;
+                    }
+                    return reject;
+                }
+                // keep the cursor in view
+                cursor-position-changed(pos) => {
+                    if (pos.y + flick.content-y > flick.height - 24px) {
+                        flick.content-y = flick.height - 24px - pos.y;
+                    }
+                    if (pos.y + flick.content-y < 0) {
+                        flick.content-y = -pos.y;
+                    }
+                }
+            }
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: [
+            { key: "Esc", action: @tr("save and back") },
+            { key: "D-PAD", action: @tr("move") },
+        ];
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Monitor: Rust refreshes the data every second while this is open.
+
+component Bar inherits Rectangle {
+    in property <float> ratio;
+    in property <bool> hot;
+    height: 10px;
+    background: Theme.line-dim;
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0, min(1, root.ratio));
+        background: root.hot ? Theme.danger : Theme.neon;
+    }
+}
+
+export component MonitorScreen inherits Rectangle {
+    in property <MonitorData> data;
+    callback back();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: @tr("MONITOR");
+    }
+
+    Text {
+        x: 140px;
+        y: 14px;
+        text: root.data.load;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.ink-dim;
+    }
+
+    Text {
+        x: parent.width - 216px;
+        y: 14px;
+        width: 200px;
+        horizontal-alignment: right;
+        text: root.data.uptime;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.ink-dim;
+    }
+
+    // Temperature: the reason this app exists
+    Text {
+        x: 16px;
+        y: 46px;
+        text: @tr("Temperature");
+        font-size: 15px;
+        color: Theme.ink-dim;
+    }
+
+    Text {
+        x: 16px;
+        y: 64px;
+        text: root.data.temp;
+        font-family: Theme.data-font;
+        font-size: 48px;
+        color: root.data.temp-ratio >= 0.8 ? Theme.danger : Theme.ink;
+    }
+
+    Bar {
+        x: 16px;
+        y: 126px;
+        width: 280px;
+        ratio: root.data.temp-ratio;
+        hot: root.data.temp-ratio >= 0.8;
+    }
+
+    Text {
+        x: 16px;
+        y: 142px;
+        text: @tr("0-85 C; the firmware throttles at 85");
+        font-family: Theme.data-font;
+        font-size: 12px;
+        color: Theme.ink-faint;
+    }
+
+    // Frequency
+    Text {
+        x: 330px;
+        y: 46px;
+        text: @tr("CPU frequency");
+        font-size: 15px;
+        color: Theme.ink-dim;
+    }
+
+    Text {
+        x: 330px;
+        y: 64px;
+        text: root.data.freq;
+        font-family: Theme.data-font;
+        font-size: 48px;
+        color: Theme.ink;
+    }
+
+    Text {
+        x: 330px;
+        y: 124px;
+        width: 294px;
+        text: root.data.cap + "  " + root.data.governor;
+        font-family: Theme.data-font;
+        font-size: 14px;
+        color: Theme.ink-dim;
+        overflow: elide;
+    }
+
+    // Cores
+    for c[i] in root.data.cores: Rectangle {
+        x: 16px;
+        y: 180px + i * 34px;
+        width: parent.width - 32px;
+        height: 28px;
+        Text {
+            x: 0;
+            width: 76px;
+            text: @tr("core") + " " + i;
+            font-family: Theme.data-font;
+            font-size: 14px;
+            color: Theme.ink-dim;
+            vertical-alignment: center;
+            height: parent.height;
+        }
+
+        Bar {
+            x: 80px;
+            y: 9px;
+            width: parent.width - 150px;
+            ratio: c;
+        }
+
+        Text {
+            x: parent.width - 60px;
+            width: 60px;
+            horizontal-alignment: right;
+            text: Math.round(c * 100) + "%";
+            font-family: Theme.data-font;
+            font-size: 14px;
+            color: Theme.ink;
+            vertical-alignment: center;
+            height: parent.height;
+        }
+    }
+
+    // Memory and storage
+    for row[i] in [
+        { label: @tr("Memory"), value: root.data.memory, ratio: root.data.memory-ratio },
+        { label: @tr("Storage"), value: root.data.storage, ratio: root.data.storage-ratio },
+    ]: Rectangle {
+        x: 16px;
+        y: 330px + i * 44px;
+        width: parent.width - 32px;
+        height: 40px;
+        Text {
+            x: 0;
+            y: 0;
+            width: 200px;
+            text: row.label;
+            font-size: 14px;
+            color: Theme.ink-dim;
+        }
+
+        Text {
+            x: parent.width - 300px;
+            y: 0;
+            width: 300px;
+            horizontal-alignment: right;
+            text: row.value;
+            font-family: Theme.data-font;
+            font-size: 14px;
+            color: Theme.ink;
+        }
+
+        Bar {
+            y: 22px;
+            width: parent.width;
+            ratio: row.ratio;
+            hot: row.ratio >= 0.9;
+        }
+    }
+
+    Hints {
+        y: root.height - 28px;
+        items: [{ key: "B", action: @tr("back") }];
+    }
+}

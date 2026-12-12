@@ -1,0 +1,1207 @@
+// Home screen for the PocketTerm35: fixed 640x480, usable with the keyboard alone.
+// Layout: status bar 28px, content 424px (3x2 tiles), key hints 28px.
+// Look: the cyberpunk theme (theme.slint).
+
+import { Theme, Chamfer, Brackets, Scanlines, Hint } from "theme.slint";
+import { Menu, MenuItem, HelpOverlay, HelpLine } from "menu.slint";
+import { NetworkScreen, PasswordDialog, DetailsOverlay, WifiRow, DetailLine } from "network.slint";
+import { SettingsScreen, SettingRow, TouchTest, KeyTest, Dot } from "settings.slint";
+import { FilesScreen, FileRow, FileAction } from "files.slint";
+import { DisksScreen, DiskRow, ReportLine } from "disks.slint";
+import { AppsScreen, AppEntry, CalcScreen, ClockScreen, CalendarScreen, CalMonth, NotesScreen, MonitorScreen, MonitorData } from "apps.slint";
+export { WifiRow, DetailLine, SettingRow, Dot, MenuItem, AppEntry, CalMonth, MonitorData }
+
+export struct TileData {
+    title: string,
+    subtitle: string,
+}
+
+component Tile inherits Rectangle {
+    in property <int> number;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> focused;
+    callback activated();
+
+    Chamfer {
+        width: parent.width;
+        height: parent.height;
+        cut: 14px;
+        panel-fill: root.focused ? #1a1433 : Theme.void-2;
+        edge: root.focused ? Theme.neon : Theme.line;
+        edge-width: root.focused ? 2px : 1px;
+    }
+
+    if root.focused: Brackets {
+        x: -5px;
+        y: -5px;
+        width: root.width + 10px;
+        height: root.height + 10px;
+        arm: 14px;
+        thickness: 2px;
+    }
+
+    // Index, as on a HUD readout
+    Text {
+        x: 14px;
+        y: 10px;
+        text: root.number < 10 ? "0" + root.number : root.number;
+        font-family: Theme.data-font;
+        font-size: 14px;
+        color: root.focused ? Theme.neon : Theme.ink-faint;
+    }
+
+    if root.focused: Rectangle {
+        x: parent.width - 20px;
+        y: 14px;
+        width: 6px;
+        height: 6px;
+        background: Theme.neon;
+    }
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: center;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            color: Theme.ink;
+            font-family: Theme.display-font;
+            font-size: 22px;
+            font-weight: 700;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: root.focused ? Theme.neon-dim : Theme.line-dim;
+        }
+
+        Text {
+            text: root.subtitle;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            color: Theme.ink-dim;
+            font-family: Theme.display-medium-font;
+            font-size: 13px;
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+}
+
+export component HomeWindow inherits Window {
+    in property <[TileData]> tiles: [
+        { title: @tr("Apps"), subtitle: @tr("terminal, tools, media") },
+        { title: @tr("Network"), subtitle: @tr("Wi-Fi, Ethernet, SSH") },
+        { title: @tr("Display & sound"), subtitle: @tr("font, volume") },
+        { title: @tr("Desktop"), subtitle: @tr("window manager") },
+        { title: @tr("Files"), subtitle: @tr("browse and copy") },
+        { title: @tr("System"), subtitle: @tr("time, updates, about") },
+    ];
+    in property <string> hostname;
+    in property <string> address;
+    in property <string> clock;
+    in-out property <string> message;
+    in-out property <bool> message-is-error;
+    in-out property <int> focused-index: 0;
+
+    // dx, dy in {-1, 0, 1}: Rust decides the new focused-index (flatline_core::move_focus).
+    callback move-focus(int, int);
+    callback activate(int);
+    callback back();
+    callback quit();
+    // "poweroff" or "reboot", already confirmed by the user.
+    callback power(string);
+    // Every key press, before anything handles it (logged with FLATLINE_DEBUG_KEYS=1).
+    callback debug-key(KeyEvent);
+
+    // "home", "network", "system", "display", "apps", or an internal app: "calc", "clock",
+    // "calendar", "notes", "monitor"
+    in-out property <string> screen: "home";
+
+    // Apps launcher and the internal apps (apps.slint); Rust fills the data.
+    in property <[AppEntry]> apps;
+    callback app-launch(AppEntry);
+    pure callback calc-eval(string) -> string;
+    pure callback calc-preview(string) -> string;
+    pure callback drop-last(string) -> string;
+    in property <string> clock-time;
+    in property <string> clock-seconds;
+    in property <string> clock-date;
+    in property <string> clock-zone;
+    pure callback now-ms() -> float;
+    callback timer-done();
+    in property <CalMonth> cal-month;
+    callback cal-changed(int);
+    in-out property <string> notes-text;
+    in property <string> notes-status;
+    in property <bool> notes-status-is-error;
+    callback notes-edited(string);
+    callback notes-closed(string);
+    in property <MonitorData> monitor-data;
+    // Files (files.slint); Rust (src/files.rs) fills the data and does every disk operation.
+    in property <[string]> files-roots;
+    in property <int> files-root-index;
+    in property <string> files-path;
+    in property <[FileRow]> files-rows;
+    in-out property <int> files-current;
+    in property <string> files-status;
+    in property <bool> files-status-is-error;
+    in property <string> files-clipboard;
+    in property <bool> files-show-hidden;
+    in-out property <string> files-mode: "list";
+    in property <[FileAction]> files-menu;
+    in property <string> files-confirm-text;
+    in property <string> files-name-title;
+    in-out property <string> files-name-text;
+    callback files-open(int);
+    callback files-up();
+    callback files-switch-root(int);
+    callback files-toggle-hidden();
+    callback files-open-menu(int);
+    callback files-action(string, int);
+    callback files-confirmed();
+    callback files-named(string);
+    // Disks (disks.slint); Rust (src/disks.rs) fills it and asks the helper for the checks.
+    in property <[DiskRow]> disks-rows;
+    in-out property <int> disks-current;
+    in property <string> disks-status;
+    in property <bool> disks-status-is-error;
+    in property <bool> disks-busy;
+    in-out property <string> disks-mode: "list";
+    in property <[FileAction]> disks-menu;
+    in property <string> disks-report-title;
+    in property <string> disks-report-verdict-kind;
+    in property <string> disks-report-verdict;
+    in property <[ReportLine]> disks-report-lines;
+    in property <string> disks-report-text;
+    callback disks-open-menu(int);
+    callback disks-action(string, int);
+    callback disks-refresh();
+    public function disks-show-mode(m: string) {
+        disks.show-mode(m);
+    }
+    public function files-show-mode(m: string) {
+        files.show-mode(m);
+    }
+    // Idle: Rust sets this after some minutes without input; any key or touch clears it (and is
+    // swallowed, so waking never activates anything).
+    in-out property <bool> blank: false;
+    // Volume overlay: level 0-100 while visible, -1 hidden; Rust shows it when the volume keys
+    // (Fn+W/E/R, handled system-wide by pocketterm-keys) change the level.
+    in property <int> volume-level: -1;
+    in property <bool> volume-muted: false;
+    // Brightness overlay: level 1-10 while visible, -1 hidden (Fn+- / Fn+= on the keyboard).
+    in property <int> brightness-level: -1;
+    callback activity();
+    // for the self-test
+    out property <string> calc-result: calc.result;
+    out property <int> clock-tab: clock-app.tab;
+
+    // System and Display screens (one SettingsScreen), filled by Rust
+    in property <[string]> settings-tabs;
+    in property <[SettingRow]> settings-rows;
+    in-out property <int> settings-tab-index: 0;
+    in property <string> settings-busy;
+    in property <string> settings-error;
+    callback settings-activated(SettingRow);
+    callback settings-tab-changed(int);
+    // A picker for a "choice" row: Rust fills it and opens overlay "choice".
+    in property <string> choice-heading;
+    in property <[MenuItem]> choice-items;
+    in-out property <int> choice-current;
+    callback choice-picked(string);
+    // "wifi" or "account": what the password dialog is for
+    in-out property <string> password-purpose: "wifi";
+    callback account-password(string);
+    // Diagnostics
+    in property <[Dot]> touch-points;
+    callback touched(length, length);
+    in property <[string]> key-lines;
+    callback key-tested(KeyEvent);
+
+
+    // Network screen, filled by Rust
+    in property <bool> wifi-enabled;
+    in property <[WifiRow]> networks;
+    in property <string> net-busy;
+    in property <string> net-error;
+    in property <[DetailLine]> ethernet-lines;
+    in property <[DetailLine]> device-lines;
+    in property <string> details-heading;
+    in property <[DetailLine]> details-lines;
+    in property <string> password-error;
+    in-out property <string> password-ssid;
+    in-out property <bool> password-hidden;
+    in-out property <WifiRow> forget-target;
+    callback screen-changed(string);
+    callback net-tab-changed(int);
+    callback net-toggle-wifi();
+    callback net-scan();
+    callback net-connect(WifiRow);
+    callback net-details(WifiRow);
+    callback net-forget(string);
+    // ssid, password, hidden
+    callback net-submit(string, string, bool);
+
+    public function open-screen(name: string) {
+        root.screen = name;
+        root.overlay = "";
+        root.message = "";
+        root.screen-changed(name);
+        if (name == "system" || name == "display") {
+            settings.tab = 0;
+            settings.reset();
+        } else if (name == "calendar") {
+            calendar.offset = 0;
+        }
+        root.focus-screen();
+    }
+
+    // Give the keys to whatever screen is showing.
+    function focus-screen() {
+        if (root.screen == "network") {
+            network.grab();
+        } else if (root.screen == "system" || root.screen == "display") {
+            settings.grab();
+        } else if (root.screen == "apps") {
+            apps-screen.grab();
+        } else if (root.screen == "calc") {
+            calc.grab();
+        } else if (root.screen == "clock") {
+            clock-app.grab();
+        } else if (root.screen == "calendar") {
+            calendar.grab();
+        } else if (root.screen == "notes") {
+            notes.grab();
+        } else if (root.screen == "monitor") {
+            monitor.grab();
+        } else if (root.screen == "files") {
+            files.grab();
+        } else if (root.screen == "disks") {
+            disks.grab();
+        } else {
+            keys.focus();
+        }
+    }
+
+    // Rust asks for a password after a connect attempt that needs one.
+    public function ask-password(ssid: string, hidden: bool) {
+        root.password-purpose = "wifi";
+        root.password-ssid = ssid;
+        root.password-hidden = hidden;
+        root.open-overlay("password");
+    }
+
+    // "", "power", "confirm-poweroff", "confirm-reboot", "help", "password", "details", "forget"
+    in-out property <string> overlay: "";
+
+    public function open-overlay(name: string) {
+        root.overlay = name;
+        if (name == "power") {
+            power-menu.current = 0;
+            power-menu.grab();
+        } else if (name == "confirm-poweroff" || name == "confirm-reboot") {
+            // Destructive: focus starts on Cancel.
+            confirm.current = 0;
+            confirm.grab();
+        } else if (name == "help") {
+            help.grab();
+        } else if (name == "password") {
+            password.grab();
+        } else if (name == "details") {
+            details.grab();
+        } else if (name == "forget") {
+            forget.current = 0;
+            forget.grab();
+        } else if (name == "choice") {
+            choice.current = root.choice-current;
+            choice.grab();
+        } else if (name == "touchtest") {
+            touchtest.grab();
+        } else if (name == "keytest") {
+            // The shell's capture handler takes every key while this is open; it only needs
+            // focus to stay inside the shell, on the (hidden behind) settings screen.
+            settings.grab();
+        } else {
+            root.focus-screen();
+        }
+    }
+
+    // Messages composed in Rust still go through @tr here.
+    public pure function not-ready(title: string) -> string {
+        @tr("{}: not implemented yet", title)
+    }
+    // Words Rust produces (status messages, detail labels and values), translated here.
+    // Unknown keys come back unchanged.
+    public pure function say(key: string, arg: string) -> string {
+        if (key == "scanning") { return @tr("Scanning..."); }
+        if (key == "connecting-to") { return @tr("Connecting to {}...", arg); }
+        if (key == "turning-on") { return @tr("Turning Wi-Fi on..."); }
+        if (key == "turning-off") { return @tr("Turning Wi-Fi off..."); }
+        if (key == "failed") { return @tr("Failed: {}", arg); }
+        if (key == "wrong-password") { return @tr("Wrong password, or the network refused it."); }
+        if (key == "Network") { return @tr("Network"); }
+        if (key == "Signal") { return @tr("Signal"); }
+        if (key == "Security") { return @tr("Security"); }
+        if (key == "Channel") { return @tr("Channel"); }
+        if (key == "Saved") { return @tr("Saved"); }
+        if (key == "Address") { return @tr("Address"); }
+        if (key == "Gateway") { return @tr("Gateway"); }
+        if (key == "DNS") { return @tr("DNS"); }
+        if (key == "MAC") { return @tr("MAC"); }
+        if (key == "State") { return @tr("State"); }
+        if (key == "Name") { return @tr("Name"); }
+        if (key == "SSH") { return @tr("SSH"); }
+        if (key == "Connect with") { return @tr("Connect with"); }
+        if (key == "Warning") { return @tr("Warning"); }
+        if (key == "mixed security") { return @tr("access points with this name disagree on security"); }
+        if (key == "yes") { return @tr("yes"); }
+        if (key == "no") { return @tr("no"); }
+        if (key == "connected") { return @tr("connected"); }
+        if (key == "disconnected") { return @tr("disconnected"); }
+        if (key == "connecting") { return @tr("connecting"); }
+        if (key == "no cable") { return @tr("no cable"); }
+        if (key == "not present") { return @tr("not present"); }
+        if (key == "active") { return @tr("active"); }
+        if (key == "inactive") { return @tr("inactive"); }
+        if (key == "Terminal") { return @tr("Terminal"); }
+        if (key == "bash on tty2") { return @tr("bash on tty2"); }
+        if (key == "Calculator") { return @tr("Calculator"); }
+        if (key == "+ - * / and parentheses") { return @tr("+ - * / and parentheses"); }
+        if (key == "Clock") { return @tr("Clock"); }
+        if (key == "time, stopwatch, timer") { return @tr("time, stopwatch, timer"); }
+        if (key == "Calendar") { return @tr("Calendar"); }
+        if (key == "month view") { return @tr("month view"); }
+        if (key == "Notes") { return @tr("Notes"); }
+        if (key == "one text file, saved on its own") { return @tr("one text file, saved on its own"); }
+        if (key == "Monitor") { return @tr("Monitor"); }
+        if (key == "CPU, temperature, memory") { return @tr("CPU, temperature, memory"); }
+        if (key == "Sono") { return @tr("Sono"); }
+        if (key == "music from ~/Music and USB") { return @tr("music from ~/Music and USB"); }
+        if (key == "Kine") { return @tr("Kine"); }
+        if (key == "video from ~/Videos and USB") { return @tr("video from ~/Videos and USB"); }
+        if (key == "saved") { return @tr("Saved at"); }
+        if (key == "About") { return @tr("About"); }
+        if (key == "Settings") { return @tr("Settings"); }
+        if (key == "Diagnostics") { return @tr("Diagnostics"); }
+        if (key == "Display & sound") { return @tr("Display & sound"); }
+        if (key == "Time zone") { return @tr("Time zone"); }
+        if (key == "Network time") { return @tr("Network time"); }
+        if (key == "Keyboard") { return @tr("Keyboard"); }
+        if (key == "Password") { return @tr("Password"); }
+        if (key == "set (change it with passwd)") { return @tr("set (change it with passwd)"); }
+        if (key == "not set") { return @tr("not set"); }
+        if (key == "At power-on") { return @tr("At power-on"); }
+        if (key == "console") { return @tr("console"); }
+        if (key == "SSH server") { return @tr("SSH server"); }
+        if (key == "on") { return @tr("on"); }
+        if (key == "off") { return @tr("off"); }
+        if (key == "I2C (after restart)") { return @tr("I2C (after restart)"); }
+        if (key == "SPI (after restart)") { return @tr("SPI (after restart)"); }
+        if (key == "Serial port (after restart)") { return @tr("Serial port (after restart)"); }
+        if (key == "Touch test") { return @tr("Touch test"); }
+        if (key == "draw on the screen") { return @tr("draw on the screen"); }
+        if (key == "Key test") { return @tr("Key test"); }
+        if (key == "see what each key sends") { return @tr("see what each key sends"); }
+        if (key == "Console font") { return @tr("Console font"); }
+        if (key == "Test sound") { return @tr("Test sound"); }
+        if (key == "play a tone") { return @tr("play a tone"); }
+        if (key == "Sound output") { return @tr("Sound output"); }
+        if (key == "HDMI (panel)") { return @tr("HDMI (panel)"); }
+        if (key == "Volume") { return @tr("Volume"); }
+        if (key == "muted") { return @tr("muted"); }
+        if (key == "Brightness") { return @tr("Brightness"); }
+        if (key == "start flatline") { return @tr("start flatline"); }
+        if (key == "start the console") { return @tr("start the console"); }
+        if (key == "Fan curve") { return @tr("Fan curve"); }
+        if (key == "items") { return @tr("{} items", arg); }
+        if (key == "one-item") { return @tr("1 item"); }
+        if (key == "Disks") { return @tr("Disks"); }
+        if (key == "disks, SMART health, filesystems") { return @tr("disks, SMART health, filesystems"); }
+        if (key == "Health (SMART)") { return @tr("Health (SMART)"); }
+        if (key == "Read speed") { return @tr("Read speed"); }
+        if (key == "Check filesystem") { return @tr("Check filesystem"); }
+        if (key == "SMART: PASSED") { return @tr("SMART: PASSED"); }
+        if (key == "SMART: FAILED — copy your data off this disk") { return @tr("SMART: FAILED — copy your data off this disk"); }
+        if (key == "SMART not available") { return @tr("SMART not available"); }
+        if (key == "SMART is not available for this device or through this USB adapter") { return @tr("SMART is not available for this device or through this USB adapter"); }
+        if (key == "SMART is not available for this device") { return @tr("SMART is not available for this device"); }
+        if (key == "smartctl gave no readable answer") { return @tr("smartctl gave no readable answer"); }
+        if (key == "256 MiB read from the start of the disk, bypassing the cache.") { return @tr("256 MiB read from the start of the disk, bypassing the cache."); }
+        if (key == "Clean") { return @tr("Clean"); }
+        if (key == "Tool") { return @tr("Tool"); }
+        if (key == "Model") { return @tr("Model"); }
+        if (key == "Firmware") { return @tr("Firmware"); }
+        if (key == "Temperature") { return @tr("Temperature"); }
+        if (key == "Powered on") { return @tr("Powered on"); }
+        if (key == "Power cycles") { return @tr("Power cycles"); }
+        if (key == "Critical warning") { return @tr("Critical warning"); }
+        if (key == "Life used") { return @tr("Life used"); }
+        if (key == "Spare") { return @tr("Spare"); }
+        if (key == "Media errors") { return @tr("Media errors"); }
+        if (key == "Error log entries") { return @tr("Error log entries"); }
+        if (key == "Reallocated sectors") { return @tr("Reallocated sectors"); }
+        if (key == "Reported uncorrectable") { return @tr("Reported uncorrectable"); }
+        if (key == "Command timeouts") { return @tr("Command timeouts"); }
+        if (key == "Pending sectors") { return @tr("Pending sectors"); }
+        if (key == "Offline uncorrectable") { return @tr("Offline uncorrectable"); }
+        if (key == "CRC errors (cable)") { return @tr("CRC errors (cable)"); }
+        if (key == "Life left (SSD)") { return @tr("Life left (SSD)"); }
+        if (key == "Cancel") { return @tr("Cancel"); }
+        if (key == "SD card") { return @tr("SD card"); }
+        if (key == "disks-refreshed") { return @tr("Disk list refreshed"); }
+        if (key == "disks-mounted") { return @tr("{} is mounted: eject it in Files first", arg); }
+        if (key == "disks-reading-smart") { return @tr("Reading SMART from {}...", arg); }
+        if (key == "disks-reading-speed") { return @tr("Reading 256 MiB from {}...", arg); }
+        if (key == "disks-checking") { return @tr("Checking {} (read-only, can take minutes)...", arg); }
+        if (key == "disks-speed") { return @tr("{} sequential read", arg); }
+        if (key == "disks-fs-errors") { return @tr("Problems found (exit code {})", arg); }
+        if (key == "mounted-ro") { return @tr("Mounted read-only: the drive did not mount normally (Windows left NTFS dirty?)"); }
+        if (key == "mounting") { return @tr("Mounting the drive..."); }
+        if (key == "pasted") { return @tr("Pasted {}", arg); }
+        if (key == "moved") { return @tr("Moved {}", arg); }
+        if (key == "deleted") { return @tr("Deleted {}", arg); }
+        if (key == "delete-file") { return @tr("Delete {}?", arg); }
+        if (key == "delete-folder") { return @tr("Delete the folder {} and everything in it?", arg); }
+        if (key == "ejecting") { return @tr("Ejecting {}...", arg); }
+        if (key == "ejected") { return @tr("{} can be unplugged now", arg); }
+        if (key == "Copy") { return @tr("Copy"); }
+        if (key == "Cut") { return @tr("Cut"); }
+        if (key == "Paste here") { return @tr("Paste here"); }
+        if (key == "Rename") { return @tr("Rename"); }
+        if (key == "New folder") { return @tr("New folder"); }
+        if (key == "Delete") { return @tr("Delete"); }
+        if (key == "Eject drive") { return @tr("Eject drive"); }
+        if (key == "quiet") { return @tr("quiet"); }
+        if (key == "balanced") { return @tr("balanced"); }
+        if (key == "cool") { return @tr("cool"); }
+        if (key == "max") { return @tr("max"); }
+        if (key == "custom") { return @tr("custom"); }
+        if (key == "no fan") { return @tr("no fan"); }
+        if (key == "off (no remote access)") { return @tr("off (no remote access)"); }
+        if (key == "Model") { return @tr("Model"); }
+        if (key == "System") { return @tr("System"); }
+        if (key == "Kernel") { return @tr("Kernel"); }
+        if (key == "Memory") { return @tr("Memory"); }
+        if (key == "Storage") { return @tr("Storage"); }
+        if (key == "Temperature") { return @tr("Temperature"); }
+        if (key == "Power") { return @tr("Power"); }
+        if (key == "Core voltage") { return @tr("Core voltage"); }
+        if (key == "Bootloader") { return @tr("Bootloader"); }
+        if (key == "Uptime") { return @tr("Uptime"); }
+        if (key == "applying") { return @tr("Applying..."); }
+        if (key == "playing") { return @tr("Playing a tone..."); }
+        key
+    }
+
+    public pure function power-failed(reason: string) -> string {
+        @tr("Could not do it: {}", reason)
+    }
+
+    title: "flatline";
+    width: 640px;
+    height: 480px;
+    background: Theme.void;
+    default-font-family: Theme.display-medium-font;
+    default-font-size: 14px;
+    forward-focus: keys;
+
+    // Faint vignette towards the edges
+    Rectangle {
+        background: @radial-gradient(circle, Theme.void-2 0%, Theme.void 75%);
+    }
+
+    shell := FocusScope {
+    // Start (KEY_PAUSE) / F10 and Select (KEY_SYSRQ) / F1 work everywhere, text fields included:
+    // they have their own key codes, unlike A B X Y L R which are plain letters.
+    capture-key-pressed(event) => {
+        root.activity();
+        if (root.blank) {
+            root.blank = false;
+            return accept;
+        }
+        root.debug-key(event);
+        if (root.overlay == "keytest") {
+            root.key-tested(event);
+            return accept;
+        }
+        if (event.text == Key.Pause || event.text == Key.F10) {
+            root.open-overlay(root.overlay == "power" ? "" : "power");
+            return accept;
+        }
+        // Select is a gamepad button since pocketterm-keyboard 1.0 and arrives here as SysReq
+        // (src/gamepad.rs). Unmapped keys arrive as U+0000 and the volume keys are among them, so
+        // U+0000 must not open the help (it did until 2026-12-12).
+        if (event.text == Key.SysReq || event.text == Key.F1) {
+            root.open-overlay(root.overlay == "help" ? "" : "help");
+            return accept;
+        }
+        return reject;
+    }
+
+    keys := FocusScope {
+        visible: root.screen == "home";
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                root.move-focus(-1, 0);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.move-focus(1, 0);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.move-focus(0, -1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move-focus(0, 1);
+                return accept;
+            }
+            // Device buttons A and B arrive as plain letters; Home has no text fields.
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.activate(root.focused-index);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            if (event.modifiers.control && event.text == "q") {
+                root.quit();
+                return accept;
+            }
+            if (event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4" || event.text == "5" || event.text == "6") {
+                root.focused-index = event.text.to-float() - 1;
+                root.activate(root.focused-index);
+                return accept;
+            }
+            return reject;
+        }
+
+        // Content: 3 columns x 2 rows of 192x188, 16px apart.
+        for tile[i] in root.tiles: Tile {
+            x: 16px + Math.mod(i, 3) * 208px;
+            y: 28px + 14px + Math.floor(i / 3) * 204px;
+            width: 192px;
+            height: 188px;
+            number: i + 1;
+            title: tile.title;
+            subtitle: tile.subtitle;
+            focused: i == root.focused-index;
+            activated => {
+                root.focused-index = i;
+                root.activate(i);
+            }
+        }
+
+        // Key hints, or the last message
+        Rectangle {
+            x: 0;
+            y: 452px;
+            width: 640px;
+            height: 28px;
+            background: Theme.void;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            if root.message == "": HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 16px;
+                Hint {
+                    key: @tr("D-PAD");
+                    action: @tr("move");
+                }
+
+                Hint {
+                    key: "A";
+                    action: @tr("open");
+                }
+
+                Hint {
+                    key: "B";
+                    action: @tr("back");
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Hint {
+                    key: "START";
+                    action: @tr("power");
+                }
+
+                Hint {
+                    key: "SELECT";
+                    action: @tr("help");
+                }
+            }
+            if root.message != "": Text {
+                x: 12px;
+                width: parent.width - 24px;
+                height: parent.height;
+                vertical-alignment: center;
+                overflow: elide;
+                font-family: Theme.data-font;
+                color: root.message-is-error ? Theme.danger : Theme.neon;
+                text: "> " + root.message;
+            }
+        }
+    }
+
+    // Status bar: callsign | host | address ........ clock
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 640px;
+        height: 28px;
+        background: Theme.void;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 3px;
+            height: parent.height - 1px;
+            background: Theme.neon;
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text {
+                text: "FLATLINE // POCKETTERM";
+                font-family: Theme.display-font;
+                font-weight: 700;
+                font-size: 12px;
+                letter-spacing: 1.6px;
+                color: Theme.ink-faint;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: "|";
+                color: Theme.line;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.hostname;
+                font-family: Theme.data-font;
+                font-size: 14px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+
+            if root.address != "": Text {
+                text: "|";
+                color: Theme.line;
+                vertical-alignment: center;
+            }
+            if root.address != "": Text {
+                text: root.address;
+                font-family: Theme.data-font;
+                font-size: 14px;
+                color: Theme.ink-dim;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: root.clock;
+                font-family: Theme.data-font;
+                font-size: 16px;
+                color: Theme.ink;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    network := NetworkScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "network";
+        wifi-enabled: root.wifi-enabled;
+        networks: root.networks;
+        busy-text: root.net-busy;
+        error-text: root.net-error;
+        ethernet-lines: root.ethernet-lines;
+        device-lines: root.device-lines;
+        tab-changed(t) => {
+            root.net-tab-changed(t);
+        }
+        toggle-wifi => {
+            root.net-toggle-wifi();
+        }
+        scan => {
+            root.net-scan();
+        }
+        connect(net) => {
+            root.net-connect(net);
+        }
+        details(net) => {
+            root.net-details(net);
+        }
+        forget(net) => {
+            root.forget-target = net;
+            root.open-overlay("forget");
+        }
+        other-network => {
+            root.ask-password("", true);
+        }
+        back => {
+            root.open-screen("home");
+        }
+    }
+
+    settings := SettingsScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "system" || root.screen == "display";
+        tabs: root.settings-tabs;
+        tab <=> root.settings-tab-index;
+        rows: root.settings-rows;
+        busy-text: root.settings-busy;
+        error-text: root.settings-error;
+        activated(row) => {
+            root.settings-activated(row);
+        }
+        tab-changed(t) => {
+            root.settings-tab-changed(t);
+        }
+        back => {
+            root.open-screen("home");
+        }
+    }
+
+    disks := DisksScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "disks";
+        rows: root.disks-rows;
+        current <=> root.disks-current;
+        status: root.disks-status;
+        status-is-error: root.disks-status-is-error;
+        busy: root.disks-busy;
+        mode <=> root.disks-mode;
+        menu-items: root.disks-menu;
+        report-title: root.disks-report-title;
+        report-verdict-kind: root.disks-report-verdict-kind;
+        report-verdict: root.disks-report-verdict;
+        report-lines: root.disks-report-lines;
+        report-text: root.disks-report-text;
+        open-menu(i) => {
+            root.disks-open-menu(i);
+        }
+        action(id, i) => {
+            root.disks-action(id, i);
+        }
+        refresh => {
+            root.disks-refresh();
+        }
+        back => {
+            root.open-screen("apps");
+        }
+    }
+
+    files := FilesScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "files";
+        roots: root.files-roots;
+        root-index: root.files-root-index;
+        path: root.files-path;
+        rows: root.files-rows;
+        current <=> root.files-current;
+        status: root.files-status;
+        status-is-error: root.files-status-is-error;
+        clipboard: root.files-clipboard;
+        show-hidden: root.files-show-hidden;
+        mode <=> root.files-mode;
+        menu-items: root.files-menu;
+        confirm-text: root.files-confirm-text;
+        name-title: root.files-name-title;
+        name-text <=> root.files-name-text;
+        open(i) => {
+            root.files-open(i);
+        }
+        up => {
+            root.files-up();
+        }
+        switch-root(d) => {
+            root.files-switch-root(d);
+        }
+        toggle-hidden => {
+            root.files-toggle-hidden();
+        }
+        open-menu(i) => {
+            root.files-open-menu(i);
+        }
+        action(id, i) => {
+            root.files-action(id, i);
+        }
+        confirmed => {
+            root.files-confirmed();
+        }
+        named(n) => {
+            root.files-named(n);
+        }
+    }
+
+    apps-screen := AppsScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "apps";
+        apps: root.apps;
+        launch(app) => {
+            root.app-launch(app);
+        }
+        back => {
+            root.open-screen("home");
+        }
+    }
+
+    calc := CalcScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "calc";
+        preview: root.calc-preview(self.expr);
+        evaluate(e) => {
+            self.result = root.calc-eval(e);
+        }
+        drop-last(e) => {
+            return root.drop-last(e);
+        }
+        back => {
+            root.open-screen("apps");
+        }
+    }
+
+    clock-app := ClockScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "clock";
+        time: root.clock-time;
+        seconds: root.clock-seconds;
+        date: root.clock-date;
+        zone: root.clock-zone;
+        now-ms => {
+            return root.now-ms();
+        }
+        timer-done => {
+            root.timer-done();
+        }
+        back => {
+            root.open-screen("apps");
+        }
+    }
+
+    calendar := CalendarScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "calendar";
+        month: root.cal-month;
+        changed(o) => {
+            root.cal-changed(o);
+        }
+        back => {
+            root.open-screen("apps");
+        }
+    }
+
+    notes := NotesScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "notes";
+        text <=> root.notes-text;
+        status: root.notes-status;
+        status-is-error: root.notes-status-is-error;
+        edited(t) => {
+            root.notes-edited(t);
+        }
+        back => {
+            root.notes-closed(root.notes-text);
+            root.open-screen("apps");
+        }
+    }
+
+    monitor := MonitorScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "monitor";
+        data: root.monitor-data;
+        back => {
+            root.open-screen("apps");
+        }
+    }
+
+    choice := Menu {
+        visible: root.overlay == "choice";
+        width: root.width;
+        height: root.height;
+        heading: root.choice-heading;
+        items: root.choice-items;
+        chosen(id) => {
+            root.open-overlay("");
+            if (id != "cancel") {
+                root.choice-picked(id);
+            }
+        }
+        cancelled => {
+            root.open-overlay("");
+        }
+    }
+
+    touchtest := TouchTest {
+        visible: root.overlay == "touchtest";
+        width: root.width;
+        height: root.height;
+        points: root.touch-points;
+        touched(x, y) => {
+            root.touched(x, y);
+        }
+        closed => {
+            root.open-overlay("");
+        }
+    }
+
+    if root.overlay == "keytest": KeyTest {
+        width: root.width;
+        height: root.height;
+        lines: root.key-lines;
+    }
+
+    password := PasswordDialog {
+        visible: root.overlay == "password";
+        width: root.width;
+        height: root.height;
+        ssid <=> root.password-ssid;
+        ask-ssid: root.password-hidden;
+        error: root.password-error;
+        submit(ssid, pw) => {
+            root.open-overlay("");
+            if (root.password-purpose == "account") {
+                root.account-password(pw);
+            } else {
+                root.net-submit(ssid, pw, root.password-hidden);
+            }
+        }
+        cancelled => {
+            root.open-overlay("");
+        }
+    }
+
+    details := DetailsOverlay {
+        visible: root.overlay == "details";
+        width: root.width;
+        height: root.height;
+        heading: root.details-heading;
+        lines: root.details-lines;
+        closed => {
+            root.open-overlay("");
+        }
+    }
+
+    forget := Menu {
+        visible: root.overlay == "forget";
+        width: root.width;
+        height: root.height;
+        heading: @tr("FORGET NETWORK?");
+        detail: root.forget-target.active
+            ? @tr("You are connected to it now: the link drops and it will not come back after a restart.")
+            : @tr("Its saved password is deleted.");
+        items: [
+            { id: "cancel", label: @tr("Cancel"), danger: false },
+            { id: "go", label: @tr("Forget") + " " + root.forget-target.ssid, danger: true },
+        ];
+        chosen(id) => {
+            if (id == "go") {
+                root.net-forget(root.forget-target.ssid);
+            }
+            root.open-overlay("");
+        }
+        cancelled => {
+            root.open-overlay("");
+        }
+    }
+
+    power-menu := Menu {
+        visible: root.overlay == "power";
+        width: root.width;
+        height: root.height;
+        heading: @tr("POWER");
+        items: [
+            { id: "poweroff", label: @tr("Shut down"), danger: true },
+            { id: "reboot", label: @tr("Restart"), danger: true },
+            { id: "console", label: @tr("Exit to console"), danger: false },
+            { id: "cancel", label: @tr("Cancel"), danger: false },
+        ];
+        chosen(id) => {
+            if (id == "poweroff" || id == "reboot") {
+                root.open-overlay("confirm-" + id);
+            } else if (id == "console") {
+                root.open-overlay("");
+                root.quit();
+            } else {
+                root.open-overlay("");
+            }
+        }
+        cancelled => {
+            root.open-overlay("");
+        }
+    }
+
+    confirm := Menu {
+        visible: root.overlay == "confirm-poweroff" || root.overlay == "confirm-reboot";
+        width: root.width;
+        height: root.height;
+        heading: root.overlay == "confirm-reboot" ? @tr("RESTART?") : @tr("SHUT DOWN?");
+        detail: @tr("Unsaved work in other sessions is lost.");
+        items: [
+            { id: "cancel", label: @tr("Cancel"), danger: false },
+            { id: "go", label: root.overlay == "confirm-reboot" ? @tr("Restart now") : @tr("Shut down now"), danger: true },
+        ];
+        chosen(id) => {
+            if (id == "go") {
+                root.power(root.overlay == "confirm-reboot" ? "reboot" : "poweroff");
+            }
+            root.open-overlay("");
+        }
+        cancelled => {
+            root.open-overlay("power");
+        }
+    }
+
+    help := HelpOverlay {
+        visible: root.overlay == "help";
+        width: root.width;
+        height: root.height;
+        heading: @tr("HOME // KEYS");
+        lines: [
+            { key: @tr("D-pad / arrows"), action: @tr("move between tiles") },
+            { key: @tr("A / Enter"), action: @tr("open the tile") },
+            { key: @tr("B / Esc"), action: @tr("back, clear the message") },
+            { key: "1 - 6", action: @tr("open a tile directly") },
+            { key: @tr("Start / F10"), action: @tr("power menu") },
+            { key: @tr("Select / F1"), action: @tr("this help") },
+            { key: "Ctrl+Q", action: @tr("leave to the console") },
+        ];
+        closed => {
+            root.open-overlay("");
+        }
+    }
+
+    } // shell
+
+    // Over everything, never takes input
+    Scanlines {
+        width: root.width;
+        height: root.height;
+    }
+
+    if root.volume-level >= 0: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 18px;
+        width: 300px;
+        height: 54px;
+        background: Theme.void-2;
+        border-color: Theme.neon;
+        border-width: 1px;
+        Text {
+            x: 14px;
+            y: 6px;
+            text: root.volume-muted ? @tr("Muted") : @tr("Volume {}%", root.volume-level);
+            font-family: Theme.data-font;
+            font-size: 16px;
+            color: root.volume-muted ? Theme.ink-dim : Theme.ink;
+        }
+        Rectangle {
+            x: 14px;
+            y: 32px;
+            width: parent.width - 28px;
+            height: 10px;
+            background: Theme.line-dim;
+            Rectangle {
+                x: 0;
+                width: root.volume-muted ? 0 : parent.width * root.volume-level / 100;
+                height: parent.height;
+                background: Theme.neon;
+            }
+        }
+    }
+
+    if root.brightness-level >= 0 && root.volume-level < 0: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 18px;
+        width: 300px;
+        height: 54px;
+        background: Theme.void-2;
+        border-color: Theme.neon;
+        border-width: 1px;
+        Text {
+            x: 14px;
+            y: 6px;
+            text: @tr("Brightness {}/10", root.brightness-level);
+            font-family: Theme.data-font;
+            font-size: 16px;
+            color: Theme.ink;
+        }
+        Rectangle {
+            x: 14px;
+            y: 32px;
+            width: parent.width - 28px;
+            height: 10px;
+            background: Theme.line-dim;
+            Rectangle {
+                x: 0;
+                width: parent.width * root.brightness-level / 10;
+                height: parent.height;
+                background: Theme.neon;
+            }
+        }
+    }
+
+    // Screen saver: black, and pocketterm-keys turns the backlight off through the keyboard.
+    if root.blank: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: black;
+        TouchArea {
+            clicked => {
+                root.blank = false;
+                root.activity();
+            }
+        }
+    }
+}

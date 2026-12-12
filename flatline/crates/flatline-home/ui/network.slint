@@ -1,0 +1,725 @@
+// Network screen: Wi-Fi, Ethernet and this device (name, SSH). L/R switch tabs.
+// Fills the area under the status bar: 640x452, with its own key hints at the bottom.
+
+import { Theme, Chamfer, Brackets, Hint, KeyCap } from "theme.slint";
+
+export struct WifiRow {
+    ssid: string,
+    strength: int,      // 0-100
+    security: string,   // "WPA2", "WPA3", "Open", ...
+    saved: bool,
+    active: bool,
+    mixed: bool,        // access points disagree on security
+}
+
+export struct DetailLine {
+    label: string,
+    value: string,
+}
+
+// Four bars, filled by strength.
+component Bars inherits Rectangle {
+    in property <int> strength;
+    in property <bool> lit;
+    width: 22px;
+    height: 16px;
+    for n in 4: Rectangle {
+        x: n * 6px;
+        width: 4px;
+        y: parent.height - self.height;
+        height: 4px + n * 4px;
+        background: root.strength > n * 25 ? (root.lit ? Theme.neon : Theme.ink) : Theme.line;
+    }
+}
+
+component Row inherits Rectangle {
+    in property <bool> focused;
+    height: 40px;
+    background: focused ? #1a1433 : transparent;
+    border-width: focused ? 2px : 0px;
+    border-color: Theme.neon;
+    if root.focused: Rectangle {
+        x: 0;
+        width: 4px;
+        background: Theme.neon;
+    }
+    @children
+}
+
+export component NetworkScreen inherits Rectangle {
+    // 0 Wi-Fi, 1 Ethernet, 2 This device
+    in-out property <int> tab: 0;
+    in property <bool> wifi-enabled;
+    in property <[WifiRow]> networks;
+    in property <string> busy-text;        // "" when idle
+    in property <string> error-text;       // last failure, "" when none
+    in property <[DetailLine]> ethernet-lines;
+    in property <[DetailLine]> device-lines;
+    // Wi-Fi rows: 0 toggle, 1 scan, 2.. networks, then "Other network"
+    in-out property <int> current: 0;
+    property <int> offset: 0;
+    property <int> row-count: root.wifi-enabled ? 3 + root.networks.length : 1;
+    property <int> visible-rows: 8;
+
+    callback toggle-wifi();
+    callback scan();
+    callback connect(WifiRow);
+    callback details(WifiRow);
+    callback forget(WifiRow);
+    callback other-network();
+    callback back();
+    callback tab-changed(int);
+
+    public function grab() {
+        scope.focus();
+    }
+
+    function move(step: int) {
+        root.current = max(0, min(root.row-count - 1, root.current + step));
+        if (root.current < root.offset) {
+            root.offset = root.current;
+        }
+        if (root.current >= root.offset + root.visible-rows) {
+            root.offset = root.current - root.visible-rows + 1;
+        }
+    }
+
+    function set-tab(t: int) {
+        root.tab = max(0, min(2, t));
+        root.tab-changed(root.tab);
+    }
+
+    function activate() {
+        if (root.tab != 0) {
+            return;
+        }
+        if (root.current == 0) {
+            root.toggle-wifi();
+        } else if (root.current == 1) {
+            root.scan();
+        } else if (root.current == root.row-count - 1) {
+            root.other-network();
+        } else {
+            root.connect(root.networks[root.current - 2]);
+        }
+    }
+
+    function on-network() -> bool {
+        root.tab == 0 && root.current >= 2 && root.current < root.row-count - 1
+    }
+
+    background: transparent;
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.move(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move(1);
+                return accept;
+            }
+            if (event.text == "l" || event.text == "L" || event.text == Key.LeftArrow) {
+                root.set-tab(root.tab - 1);
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R" || event.text == Key.RightArrow) {
+                root.set-tab(root.tab + 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.activate();
+                return accept;
+            }
+            if ((event.text == "x" || event.text == "X") && root.on-network()) {
+                root.details(root.networks[root.current - 2]);
+                return accept;
+            }
+            if ((event.text == "y" || event.text == "Y") && root.on-network() && root.networks[root.current - 2].saved) {
+                root.forget(root.networks[root.current - 2]);
+                return accept;
+            }
+            if (event.text == Key.F5) {
+                root.scan();
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Tabs
+    Rectangle {
+        y: 0;
+        height: 36px;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                KeyCap {
+                    label: "L";
+                }
+            }
+
+            for name[t] in [@tr("Wi-Fi"), @tr("Ethernet"), @tr("This device")]: Rectangle {
+                width: label.preferred-width + 24px;
+                label := Text {
+                    text: name;
+                    font-family: Theme.display-font;
+                    font-weight: 700;
+                    font-size: 15px;
+                    letter-spacing: 0.8px;
+                    color: t == root.tab ? Theme.neon : Theme.ink-dim;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+
+                if t == root.tab: Rectangle {
+                    y: parent.height - 3px;
+                    height: 2px;
+                    background: Theme.neon;
+                }
+                TouchArea {
+                    clicked => {
+                        root.set-tab(t);
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                KeyCap {
+                    label: "R";
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if root.busy-text != "" || root.error-text != "": Text {
+                text: root.busy-text != "" ? root.busy-text : root.error-text;
+                font-family: Theme.data-font;
+                font-size: 13px;
+                color: root.busy-text != "" ? Theme.neon : Theme.danger;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                overflow: elide;
+                max-width: 260px;
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line-dim;
+        }
+    }
+
+    // Wi-Fi tab
+    if root.tab == 0: Rectangle {
+        x: 12px;
+        y: 44px;
+        width: parent.width - 24px;
+        height: root.visible-rows * 44px;
+        clip: true;
+
+        for i in root.row-count: Row {
+            y: (i - root.offset) * 44px;
+            width: parent.width;
+            focused: i == root.current;
+            visible: i >= root.offset && i < root.offset + root.visible-rows;
+
+            property <bool> is-net: i >= 2 && i < root.row-count - 1;
+            property <WifiRow> net: is-net ? root.networks[i - 2] : { ssid: "", strength: 0, security: "", saved: false, active: false, mixed: false };
+
+            // toggle
+            if i == 0: Text {
+                x: 16px;
+                text: @tr("Wi-Fi");
+                font-family: Theme.display-font;
+                font-weight: 700;
+                font-size: 16px;
+                color: Theme.ink;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+            if i == 0: Rectangle {
+                x: parent.width - 96px;
+                y: 9px;
+                width: 80px;
+                height: 22px;
+                border-width: 1px;
+                border-color: root.wifi-enabled ? Theme.ok : Theme.ink-faint;
+                Text {
+                    text: root.wifi-enabled ? @tr("ON") : @tr("OFF");
+                    font-family: Theme.data-font;
+                    font-size: 13px;
+                    color: root.wifi-enabled ? Theme.ok : Theme.ink-dim;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // scan
+            if i == 1: Text {
+                x: 16px;
+                text: @tr("Scan for networks");
+                font-size: 15px;
+                color: Theme.ink-dim;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+
+            // a network
+            if is-net: Rectangle {
+                if net.active: Rectangle {
+                    x: 16px;
+                    y: (parent.height - 8px) / 2;
+                    width: 8px;
+                    height: 8px;
+                    background: Theme.ok;
+                }
+                Text {
+                    x: 34px;
+                    width: parent.width - 290px;
+                    text: net.ssid;
+                    font-family: Theme.data-font;
+                    font-size: 16px;
+                    color: Theme.ink;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+
+                Bars {
+                    x: parent.width - 250px;
+                    y: 12px;
+                    strength: net.strength;
+                    lit: i == root.current;
+                }
+
+                Text {
+                    x: parent.width - 214px;
+                    width: 60px;
+                    text: net.mixed ? net.security + "!" : net.security;
+                    font-family: Theme.data-font;
+                    font-size: 13px;
+                    color: net.mixed ? Theme.danger : Theme.ink-dim;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+
+                Text {
+                    x: parent.width - 150px;
+                    width: 136px;
+                    horizontal-alignment: right;
+                    text: net.active ? @tr("connected") : (net.saved ? @tr("saved") : "");
+                    font-size: 13px;
+                    color: net.active ? Theme.ok : Theme.ink-dim;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
+
+            // other network
+            if i >= 2 && i == root.row-count - 1: Text {
+                x: 16px;
+                text: @tr("Other network (hidden)...");
+                font-size: 15px;
+                color: Theme.ink-dim;
+                vertical-alignment: center;
+                height: parent.height;
+            }
+
+            TouchArea {
+                clicked => {
+                    root.current = i;
+                    root.activate();
+                }
+            }
+        }
+    }
+
+    // Ethernet and This device tabs: label / value lines
+    if root.tab != 0: VerticalLayout {
+        x: 24px;
+        y: 52px;
+        width: parent.width - 48px;
+        height: 360px;
+        alignment: start;
+        spacing: 10px;
+        for line in (root.tab == 1 ? root.ethernet-lines : root.device-lines): HorizontalLayout {
+            spacing: 16px;
+            Text {
+                width: 180px;
+                text: line.label;
+                font-size: 15px;
+                color: Theme.ink-dim;
+            }
+
+            Text {
+                text: line.value;
+                font-family: Theme.data-font;
+                font-size: 16px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+        }
+    }
+
+    // Key hints
+    Rectangle {
+        y: parent.height - 28px;
+        height: 28px;
+        background: Theme.void;
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 14px;
+            if root.tab == 0: Hint {
+                key: "A";
+                action: @tr("connect");
+            }
+
+            if root.tab == 0: Hint {
+                key: "X";
+                action: @tr("details");
+            }
+            if root.tab == 0: Hint {
+                key: "Y";
+                action: @tr("forget");
+            }
+            Hint {
+                key: "L/R";
+                action: @tr("tab");
+            }
+
+            Hint {
+                key: "B";
+                action: @tr("back");
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Hint {
+                key: "SELECT";
+                action: @tr("help");
+            }
+        }
+    }
+}
+
+// Password (and, for a hidden network, SSID) entry. Up/Down move between the fields and buttons;
+// letters always type while a field has focus.
+export component PasswordDialog inherits Rectangle {
+    in-out property <string> ssid;
+    in property <bool> ask-ssid;
+    in property <string> error;
+    in-out property <string> password;
+    in-out property <bool> show: false;
+    // 0 ssid (hidden only), 1 password, 2 show, 3 connect, 4 cancel
+    in-out property <int> current: 1;
+    callback submit(string, string);
+    callback cancelled();
+
+    public function grab() {
+        root.current = root.ask-ssid ? 0 : 1;
+        root.password = "";
+        root.show = false;
+        root.refocus();
+    }
+
+    function refocus() {
+        if (root.current == 0) {
+            ssid-field.focus();
+        } else if (root.current == 1) {
+            pw-field.focus();
+        } else {
+            buttons.focus();
+        }
+    }
+
+    function move(step: int) {
+        root.current = max(root.ask-ssid ? 0 : 1, min(4, root.current + step));
+        root.refocus();
+    }
+
+    function go() {
+        if (root.ssid != "") {
+            root.submit(root.ssid, root.password);
+        }
+    }
+
+    background: #0a0c18e0;
+    TouchArea { }
+
+    panel := Rectangle {
+        x: 60px;
+        y: root.ask-ssid ? 60px : 90px;
+        width: root.width - 120px;
+        height: root.ask-ssid ? 330px : 270px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 16px;
+            edge: Theme.neon;
+        }
+
+        Brackets {
+            x: -5px;
+            y: -5px;
+            width: parent.width + 10px;
+            height: parent.height + 10px;
+            arm: 16px;
+        }
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 8px;
+            Text {
+                text: root.ask-ssid ? @tr("HIDDEN NETWORK") : root.ssid;
+                font-family: root.ask-ssid ? Theme.display-font : Theme.data-font;
+                font-weight: 700;
+                font-size: 20px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+
+            Rectangle {
+                visible: root.ask-ssid;
+                height: root.ask-ssid ? 34px : 0px;
+                border-width: root.current == 0 ? 2px : 1px;
+                border-color: root.current == 0 ? Theme.neon : Theme.line;
+                background: Theme.void;
+                ssid-field := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text <=> root.ssid;
+                    font-family: Theme.data-font;
+                    font-size: 16px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    single-line: true;
+                    key-pressed(event) => {
+                        if (event.text == Key.DownArrow || event.text == Key.Tab || event.text == Key.Return) {
+                            root.move(1);
+                            return accept;
+                        }
+                        if (event.text == Key.Escape) {
+                            root.cancelled();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                if root.ssid == "": Text {
+                    x: 10px;
+                    text: @tr("network name");
+                    font-size: 14px;
+                    color: Theme.ink-faint;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+            }
+
+            Text {
+                text: @tr("Password");
+                font-size: 13px;
+                color: Theme.ink-dim;
+            }
+
+            Rectangle {
+                height: 34px;
+                border-width: root.current == 1 ? 2px : 1px;
+                border-color: root.current == 1 ? Theme.neon : Theme.line;
+                background: Theme.void;
+                pw-field := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    text <=> root.password;
+                    input-type: root.show ? InputType.text : InputType.password;
+                    font-family: Theme.data-font;
+                    font-size: 16px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    single-line: true;
+                    key-pressed(event) => {
+                        if (event.text == Key.Return) {
+                            root.go();
+                            return accept;
+                        }
+                        if (event.text == Key.DownArrow || event.text == Key.Tab) {
+                            root.move(1);
+                            return accept;
+                        }
+                        if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+                            root.move(-1);
+                            return accept;
+                        }
+                        if (event.text == Key.Escape) {
+                            root.cancelled();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+            }
+
+            if root.error != "": Text {
+                text: root.error;
+                font-size: 13px;
+                color: Theme.danger;
+                wrap: word-wrap;
+            }
+
+            for label[k] in [root.show ? @tr("[x] Show password") : @tr("[ ] Show password"), @tr("Connect"), @tr("Cancel")]: Rectangle {
+                height: 32px;
+                property <int> idx: k + 2;
+                background: root.current == idx ? #1a1433 : transparent;
+                border-width: root.current == idx ? 2px : 0px;
+                border-color: Theme.neon;
+                Text {
+                    x: 12px;
+                    text: label;
+                    font-family: k == 0 ? Theme.data-font : Theme.display-font;
+                    font-weight: k == 0 ? 400 : 700;
+                    font-size: 15px;
+                    color: root.current == idx ? Theme.ink : Theme.ink-dim;
+                    vertical-alignment: center;
+                    height: parent.height;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.current = idx;
+                        if (k == 0) {
+                            root.show = !root.show;
+                        } else if (k == 1) {
+                            root.go();
+                        } else {
+                            root.cancelled();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    buttons := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+                root.move(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow || event.text == Key.Tab) {
+                root.move(1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                if (root.current == 2) {
+                    root.show = !root.show;
+                } else if (root.current == 3) {
+                    root.go();
+                } else {
+                    root.cancelled();
+                }
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == "b" || event.text == "B") {
+                root.cancelled();
+                return accept;
+            }
+            return accept;
+        }
+    }
+}
+
+// Read-only list of label / value lines over the screen. Any key closes it.
+export component DetailsOverlay inherits Rectangle {
+    in property <string> heading;
+    in property <[DetailLine]> lines;
+    callback closed();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    background: #0a0c18f0;
+    TouchArea {
+        clicked => {
+            root.closed();
+        }
+    }
+
+    VerticalLayout {
+        padding: 32px;
+        padding-top: 40px;
+        spacing: 10px;
+        Text {
+            text: root.heading;
+            font-family: Theme.data-font;
+            font-size: 22px;
+            color: Theme.neon;
+            overflow: elide;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        for line in root.lines: Rectangle {
+            height: 24px;
+            Text {
+                x: 0;
+                width: 170px;
+                text: line.label;
+                font-size: 15px;
+                color: Theme.ink-dim;
+            }
+
+            Text {
+                x: 186px;
+                width: parent.width - 186px;
+                text: line.value;
+                font-family: Theme.data-font;
+                font-size: 15px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: @tr("Any key closes this");
+            font-family: Theme.data-font;
+            font-size: 12px;
+            color: Theme.ink-faint;
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            root.closed();
+            accept
+        }
+    }
+}

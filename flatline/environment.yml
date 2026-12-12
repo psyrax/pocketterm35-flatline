@@ -1,0 +1,6 @@
+name: flatline
+channels: [defaults]
+dependencies:
+  - python=3.12
+  - fonttools=4.69.1
+  - brotli-python=1.2.1

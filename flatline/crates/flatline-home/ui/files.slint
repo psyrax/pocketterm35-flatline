@@ -1,0 +1,467 @@
+// The Files tile: one folder at a time, an action menu (X), a confirmation for deletes and a
+// name field for rename / new folder. Rust (src/files.rs) does every disk operation.
+import { Theme, Chamfer, Brackets } from "theme.slint";
+import { Hints, Title } from "apps.slint";
+
+export struct FileRow {
+    name: string,
+    // size for files, "N items" for folders
+    info: string,
+    date: string,
+    // "dir", "file", "link"
+    kind: string,
+}
+
+export struct FileAction {
+    id: string,
+    label: string,
+}
+
+export component FilesScreen inherits Rectangle {
+    // Root tabs (Home, then USB drives); L/R switch them.
+    in property <[string]> roots;
+    in property <int> root-index;
+    in property <string> path;
+    in property <[FileRow]> rows;
+    in-out property <int> current: 0;
+    in property <string> status;
+    in property <bool> status-is-error;
+    in property <string> clipboard;
+    in property <bool> show-hidden;
+    // "list", "menu", "confirm", "name"
+    in-out property <string> mode: "list";
+    in property <[FileAction]> menu-items;
+    in-out property <int> menu-current: 0;
+    in property <string> confirm-text;
+    in property <string> name-title;
+    in-out property <string> name-text;
+
+    callback open(int);
+    callback up();
+    callback switch-root(int);
+    callback toggle-hidden();
+    callback open-menu(int);
+    callback action(string, int);
+    callback confirmed();
+    callback named(string);
+
+    property <length> row-h: 30px;
+    property <length> list-y: 62px;
+    property <int> visible-rows: Math.max(1, Math.floor((root.height - root.list-y - 28px - 26px) / root.row-h));
+    property <int> first: Math.max(0, Math.min(root.rows.length - root.visible-rows, root.current - Math.floor(root.visible-rows / 2)));
+
+    public function grab() {
+        if (root.mode == "name") {
+            name-field.focus();
+            name-field.select-all();
+        } else {
+            scope.focus();
+        }
+    }
+
+    public function show-mode(m: string) {
+        root.mode = m;
+        root.menu-current = 0;
+        root.grab();
+    }
+
+    function move(step: int) {
+        root.current = Math.max(0, Math.min(root.rows.length - 1, root.current + step));
+    }
+
+    function leave-mode() {
+        root.mode = "list";
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (root.mode == "menu") {
+                if (event.text == Key.UpArrow) {
+                    root.menu-current = Math.max(0, root.menu-current - 1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.menu-current = Math.min(root.menu-items.length - 1, root.menu-current + 1);
+                    return accept;
+                }
+                if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                    root.mode = "list";
+                    root.action(root.menu-items[root.menu-current].id, root.current);
+                    return accept;
+                }
+                if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B" || event.text == "x" || event.text == "X") {
+                    root.leave-mode();
+                    return accept;
+                }
+                return accept;
+            }
+            if (root.mode == "confirm") {
+                if (event.text == Key.Return || event.text == "a" || event.text == "A") {
+                    root.mode = "list";
+                    root.confirmed();
+                    return accept;
+                }
+                if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                    root.leave-mode();
+                    return accept;
+                }
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.move(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.move(1);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.PageUp) {
+                root.move(-root.visible-rows);
+                return accept;
+            }
+            if (event.text == Key.RightArrow || event.text == Key.PageDown) {
+                root.move(root.visible-rows);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.open(root.current);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.up();
+                return accept;
+            }
+            if (event.text == "x" || event.text == "X") {
+                root.open-menu(root.current);
+                return accept;
+            }
+            if (event.text == "y" || event.text == "Y") {
+                root.toggle-hidden();
+                return accept;
+            }
+            if (event.text == "l" || event.text == "L") {
+                root.switch-root(-1);
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R") {
+                root.switch-root(1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: @tr("FILES");
+    }
+
+    // Root tabs
+    HorizontalLayout {
+        x: 96px;
+        y: 8px;
+        height: 26px;
+        spacing: 6px;
+        for r[i] in root.roots: Rectangle {
+            property <bool> on: i == root.root-index;
+            width: label.preferred-width + 18px;
+            background: on ? #1a1433 : transparent;
+            border-width: 1px;
+            border-color: on ? Theme.neon : Theme.line;
+            label := Text {
+                text: r;
+                font-family: Theme.display-font;
+                font-weight: 700;
+                font-size: 13px;
+                color: on ? Theme.ink : Theme.ink-dim;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.switch-root(i - root.root-index);
+                }
+            }
+        }
+    }
+
+    Text {
+        x: 16px;
+        y: 40px;
+        width: root.width - 32px;
+        text: root.path + (root.show-hidden ? "   [" + @tr("hidden shown") + "]" : "");
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: Theme.ink-dim;
+        overflow: elide;
+    }
+
+    if root.rows.length == 0: Text {
+        x: 16px;
+        y: root.list-y + 10px;
+        text: @tr("(empty folder)");
+        font-family: Theme.data-font;
+        font-size: 14px;
+        color: Theme.ink-faint;
+    }
+
+    for f[i] in root.rows: Rectangle {
+        property <bool> on: i == root.current;
+        visible: i >= root.first && i < root.first + root.visible-rows;
+        x: 10px;
+        y: root.list-y + (i - root.first) * root.row-h;
+        width: root.width - 20px;
+        height: root.row-h - 2px;
+        background: on ? #1a1433 : transparent;
+        border-width: on ? 2px : 0px;
+        border-color: Theme.neon;
+
+        Text {
+            x: 8px;
+            width: 22px;
+            text: f.kind == "dir" ? "▸" : (f.kind == "link" ? "↪" : "·");
+            font-family: Theme.data-font;
+            font-size: 15px;
+            color: f.kind == "dir" ? Theme.neon : Theme.ink-faint;
+            vertical-alignment: center;
+        }
+
+        Text {
+            x: 30px;
+            width: parent.width - 30px - 210px;
+            text: f.name;
+            font-family: Theme.data-font;
+            font-size: 15px;
+            color: on ? Theme.ink : (f.kind == "dir" ? Theme.ink : Theme.ink-dim);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: parent.width - 205px;
+            width: 80px;
+            text: f.info;
+            font-family: Theme.data-font;
+            font-size: 13px;
+            color: Theme.ink-dim;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        Text {
+            x: parent.width - 115px;
+            width: 108px;
+            text: f.date;
+            font-family: Theme.data-font;
+            font-size: 13px;
+            color: Theme.ink-faint;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                if (root.current == i) {
+                    root.open(i);
+                } else {
+                    root.current = i;
+                }
+            }
+        }
+    }
+
+    // Status line: operation result, or what is on the clipboard
+    Text {
+        x: 16px;
+        y: root.height - 28px - 22px;
+        width: root.width - 32px;
+        text: root.status != "" ? root.status : (root.clipboard != "" ? @tr("Clipboard: {}", root.clipboard) : "");
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: root.status-is-error ? Theme.danger : (root.status != "" ? Theme.ok : Theme.ink-dim);
+        overflow: elide;
+    }
+
+    Hints {
+        y: root.height - 28px;
+        width: root.width;
+        items: root.mode == "list" ? [
+            { key: "A", action: @tr("open") },
+            { key: "B", action: @tr("up") },
+            { key: "X", action: @tr("actions") },
+            { key: "Y", action: @tr("hidden") },
+            { key: "L/R", action: @tr("drive") },
+        ] : [
+            { key: "A", action: @tr("ok") },
+            { key: "B", action: @tr("cancel") },
+        ];
+    }
+
+    // --- overlays ------------------------------------------------------------------------------
+
+    if root.mode != "list": Rectangle {
+        background: #0a0c18d0;
+        TouchArea { }
+    }
+
+    if root.mode == "menu": Rectangle {
+        x: (root.width - 300px) / 2;
+        y: 70px;
+        width: 300px;
+        height: 54px + root.menu-items.length * 34px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 14px;
+            edge: Theme.neon;
+        }
+
+        Brackets {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            arm: 14px;
+        }
+
+        Text {
+            x: 18px;
+            y: 14px;
+            width: parent.width - 36px;
+            text: root.current < root.rows.length ? root.rows[root.current].name : @tr("This folder");
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 16px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+
+        for m[i] in root.menu-items: Rectangle {
+            x: 12px;
+            y: 44px + i * 34px;
+            width: parent.width - 24px;
+            height: 30px;
+            background: i == root.menu-current ? #1a1433 : transparent;
+            border-width: i == root.menu-current ? 2px : 0px;
+            border-color: Theme.neon;
+            Text {
+                x: 12px;
+                text: m.label;
+                font-family: Theme.display-font;
+                font-size: 15px;
+                color: m.id == "delete" ? Theme.danger : (i == root.menu-current ? Theme.ink : Theme.ink-dim);
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.menu-current = i;
+                    root.mode = "list";
+                    root.action(m.id, root.current);
+                }
+            }
+        }
+    }
+
+    if root.mode == "confirm": Rectangle {
+        x: 50px;
+        y: 120px;
+        width: root.width - 100px;
+        height: 170px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 14px;
+            edge: Theme.danger;
+        }
+
+        Text {
+            x: 20px;
+            y: 18px;
+            width: parent.width - 40px;
+            height: 90px;
+            text: root.confirm-text;
+            font-family: Theme.display-font;
+            font-size: 16px;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+
+        Text {
+            x: 20px;
+            y: parent.height - 40px;
+            text: @tr("A: delete      B: keep");
+            font-family: Theme.data-font;
+            font-size: 14px;
+            color: Theme.danger;
+        }
+    }
+
+    Rectangle {
+        visible: root.mode == "name";
+        x: 50px;
+        y: 120px;
+        width: root.width - 100px;
+        height: 150px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 14px;
+            edge: Theme.neon;
+        }
+
+        Text {
+            x: 20px;
+            y: 16px;
+            text: root.name-title;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 17px;
+            color: Theme.ink;
+        }
+
+        Rectangle {
+            x: 20px;
+            y: 54px;
+            width: parent.width - 40px;
+            height: 36px;
+            border-width: 2px;
+            border-color: Theme.neon;
+            background: Theme.void;
+            name-field := TextInput {
+                x: 10px;
+                width: parent.width - 20px;
+                text <=> root.name-text;
+                font-family: Theme.data-font;
+                font-size: 16px;
+                color: Theme.ink;
+                vertical-alignment: center;
+                single-line: true;
+                accepted => {
+                    root.mode = "list";
+                    scope.focus();
+                    root.named(root.name-text);
+                }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.leave-mode();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+        }
+
+        Text {
+            x: 20px;
+            y: parent.height - 36px;
+            text: @tr("Enter: ok      Esc: cancel");
+            font-family: Theme.data-font;
+            font-size: 13px;
+            color: Theme.ink-dim;
+        }
+    }
+}

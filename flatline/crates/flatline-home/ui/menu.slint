@@ -1,0 +1,252 @@
+// Keyboard-first overlay menus: the power menu and confirmation dialogs.
+// Up/Down move, A/Enter/Space choose, B/Esc cancel. Rows are 44px for touch too.
+
+import { Theme, Chamfer, Brackets } from "theme.slint";
+
+export struct MenuItem {
+    id: string,
+    label: string,
+    danger: bool,
+}
+
+export component Menu inherits Rectangle {
+    in property <string> heading;
+    in property <string> detail;
+    in property <[MenuItem]> items;
+    in-out property <int> current: 0;
+    callback chosen(string);
+    callback cancelled();
+
+    // Long lists (time zones) scroll: at most this many rows show.
+    property <int> max-rows: 7;
+    property <int> shown: min(root.items.length, root.max-rows);
+    property <int> offset: 0;
+
+    function follow() {
+        if (root.current < root.offset) {
+            root.offset = root.current;
+        }
+        if (root.current >= root.offset + root.max-rows) {
+            root.offset = root.current - root.max-rows + 1;
+        }
+    }
+
+    public function grab() {
+        root.offset = 0;
+        root.follow();
+        scope.focus();
+    }
+
+    // Dim everything behind; the panel is centered.
+    background: #0a0c18e0;
+
+    TouchArea {
+        clicked => {
+            root.cancelled();
+        }
+    }
+
+    property <length> panel-width: 340px;
+    property <length> panel-height: 64px + (root.detail == "" ? 0px : 34px) + root.shown * 48px + 12px;
+
+    panel := Rectangle {
+        x: (root.width - root.panel-width) / 2;
+        y: (root.height - root.panel-height) / 2;
+        width: root.panel-width;
+        height: root.panel-height;
+
+        // Swallow clicks on the panel itself
+        TouchArea { }
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 16px;
+            panel-fill: Theme.void-2;
+            edge: Theme.neon;
+            edge-width: 1px;
+        }
+
+        Brackets {
+            x: -5px;
+            y: -5px;
+            width: parent.width + 10px;
+            height: parent.height + 10px;
+            arm: 16px;
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 14px;
+            spacing: 4px;
+
+            Text {
+                text: root.heading;
+                font-family: Theme.display-font;
+                font-weight: 700;
+                font-size: 20px;
+                letter-spacing: 1px;
+                color: Theme.ink;
+            }
+
+            if root.detail != "": Text {
+                text: root.detail;
+                wrap: word-wrap;
+                font-size: 13px;
+                color: Theme.ink-dim;
+                height: 30px;
+            }
+
+            Rectangle {
+                height: 8px;
+            }
+
+            Rectangle {
+                height: root.shown * 48px - 4px;
+                clip: true;
+                for item[i] in root.items: Rectangle {
+                    y: (i - root.offset) * 48px;
+                    height: 44px;
+                    visible: i >= root.offset && i < root.offset + root.max-rows;
+                    property <bool> on: i == root.current;
+                    background: on ? #1a1433 : transparent;
+                    border-width: on ? 2px : 0px;
+                    border-color: item.danger ? Theme.danger : Theme.neon;
+
+                    if on: Rectangle {
+                        x: 0;
+                        width: 4px;
+                        background: item.danger ? Theme.danger : Theme.neon;
+                    }
+
+                    Text {
+                        x: 16px;
+                        text: item.label;
+                        font-family: Theme.display-font;
+                        font-weight: 700;
+                        font-size: 17px;
+                        color: item.danger && on ? Theme.danger : (on ? Theme.ink : Theme.ink-dim);
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.current = i;
+                            root.chosen(item.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.current = max(0, root.current - 1);
+                root.follow();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.current = min(root.items.length - 1, root.current + 1);
+                root.follow();
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                root.chosen(root.items[root.current].id);
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.cancelled();
+                return accept;
+            }
+            // Modal: nothing leaks to the screen behind.
+            return accept;
+        }
+    }
+}
+
+// Full-screen key help for the current screen. Any key closes it.
+export struct HelpLine {
+    key: string,
+    action: string,
+}
+
+export component HelpOverlay inherits Rectangle {
+    in property <string> heading;
+    in property <[HelpLine]> lines;
+    callback closed();
+
+    public function grab() {
+        scope.focus();
+    }
+
+    background: #0a0c18f0;
+
+    TouchArea {
+        clicked => {
+            root.closed();
+        }
+    }
+
+    VerticalLayout {
+        padding: 32px;
+        padding-top: 40px;
+        spacing: 10px;
+
+        Text {
+            text: root.heading;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 22px;
+            color: Theme.neon;
+            letter-spacing: 1px;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        for line in root.lines: Rectangle {
+            height: 24px;
+            Text {
+                x: 0;
+                width: 170px;
+                text: line.key;
+                font-family: Theme.data-font;
+                font-size: 15px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+
+            Text {
+                x: 186px;
+                width: parent.width - 186px;
+                text: line.action;
+                font-size: 15px;
+                color: Theme.ink-dim;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        Text {
+            text: @tr("Any key closes this help");
+            font-family: Theme.data-font;
+            font-size: 12px;
+            color: Theme.ink-faint;
+        }
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            root.closed();
+            accept
+        }
+    }
+}

@@ -1,0 +1,34 @@
+# Root helper for the flatline UI: a closed list of system operations over a Unix socket.
+# Only FLATLINE_ALLOWED_USER (and root) may connect.
+#
+# NOT enabled by the package. To use it:   sudo systemctl enable --now flatline-helper
+[Unit]
+Description=Flatline root helper (closed list of system operations)
+After=dbus.service
+
+[Service]
+Type=simple
+# A user name or a uid; 1000 is the first account on Raspberry Pi OS. Override with
+# `systemctl edit flatline-helper` if yours differs.
+Environment=FLATLINE_ALLOWED_USER=1000
+ExecStart=/usr/bin/flatline-helper
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=flatline
+RuntimeDirectoryMode=0755
+UMask=0077
+# It must write /etc (hostname, console-setup, raspi-config, systemd links) and call
+# systemd/hostnamed/timedated/localed, so no ProtectSystem=strict. What it never needs:
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

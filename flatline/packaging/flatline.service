@@ -1,0 +1,39 @@
+# Flatline home screen on tty1, in place of the console login.
+#
+# NOT enabled by the package. To try it:   sudo systemctl start flatline
+# To make it the default at boot:           sudo systemctl enable flatline
+# To go back to the console for good:       sudo systemctl disable --now flatline
+#
+# Safety net: if it fails 3 times within a minute systemd stops retrying and starts the normal
+# getty on tty1 (OnFailure). Leaving the session cleanly does the same (OnSuccess).
+# tty2 and SSH never depend on this unit.
+[Unit]
+Description=Flatline home screen (tty1)
+Documentation=https://docs.waveshare.com/PocketTerm35
+After=systemd-user-sessions.service getty@tty1.service plymouth-quit-wait.service
+Conflicts=getty@tty1.service
+OnFailure=getty@tty1.service
+OnSuccess=getty@tty1.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+# The first account on Raspberry Pi OS (uid 1000); `systemctl edit flatline` to use another one.
+User=1000
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=tty
+ExecStart=/usr/bin/flatline-session
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,62 @@
+# flatline boot splash. Images are made by scripts/render-splash.py (640x480 layout);
+# Everything is centered, so another screen size
+# still works, with the layout kept at its 640x480 proportions.
+
+Window.SetBackgroundTopColor(0.039, 0.047, 0.094);
+Window.SetBackgroundBottomColor(0.039, 0.047, 0.094);
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+ox = Window.GetX() + (sw - 640) / 2;
+oy = Window.GetY() + (sh - 480) / 2;
+
+bg = Sprite(Image("background.png"));
+bg.SetPosition(ox, oy, 0);
+
+mode = Plymouth.GetMode();
+if (mode == "shutdown" || mode == "reboot")
+    sub_image = Image("subtitle-shutdown.png");
+else
+    sub_image = Image("subtitle-boot.png");
+sub = Sprite(sub_image);
+sub.SetPosition(ox + (640 - sub_image.GetWidth()) / 2, oy + 226, 1);
+
+# Electrocardiogram sweep: 48 pre-rendered frames, about 2 s per beat at 50 Hz refresh.
+frames = 48;
+for (i = 0; i < frames; i++)
+  {
+    if (i < 10) name = "trace-0" + i + ".png";
+    else name = "trace-" + i + ".png";
+    trace_image[i] = Image(name);
+  }
+trace = Sprite(trace_image[0]);
+trace.SetPosition(ox + 100, oy + 262, 2);
+
+progress_image = Image("progress.png");
+progress = Sprite();
+progress.SetPosition(ox + 100, oy + 407, 2);
+
+tick = 0;
+fun refresh_callback ()
+  {
+    tick++;
+    # every other refresh: 25 frames per second
+    frame = Math.Int(tick / 2) % frames;
+    trace.SetImage(trace_image[frame]);
+  }
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun progress_callback (duration, fraction)
+  {
+    width = Math.Int(440 * fraction);
+    if (width < 1) width = 1;
+    progress.SetImage(progress_image.Scale(width, 2));
+  }
+Plymouth.SetBootProgressFunction(progress_callback);
+
+# No password prompts on this device (no encrypted disk); messages are not shown.
+fun quit_callback ()
+  {
+    trace.SetOpacity(0);
+  }
+Plymouth.SetQuitFunction(quit_callback);

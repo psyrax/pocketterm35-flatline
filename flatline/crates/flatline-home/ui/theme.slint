@@ -1,0 +1,155 @@
+// Cyberpunk theme tokens.
+// Fonts are SIL OFL and embedded in the binary (see fonts/OFL-*.txt).
+
+import "fonts/chakra_petch_500.ttf";
+import "fonts/chakra_petch_700.ttf";
+import "fonts/share_tech_mono_400.ttf";
+
+export global Theme {
+    // Surfaces
+    out property <color> void: #0a0c18;
+    out property <color> void-2: #11142a;
+    out property <color> line: #2a2f52;
+    out property <color> line-dim: #1a1d38;
+    // Text
+    out property <color> ink: #eef1fb;
+    out property <color> ink-dim: #7d84ad;
+    out property <color> ink-faint: #494f78;
+    // The only chrome accent: focus, brackets, status dots
+    out property <color> neon: #ff2f92;
+    out property <color> neon-dim: #7a1f52;
+    // Reserved: failures only / connected and correct, sparingly
+    out property <color> danger: #ff3b3b;
+    out property <color> ok: #4be08a;
+
+    // Chakra Petch for titles and tiles; Share Tech Mono for data (IP, clock, signal, logs).
+    // The webfont build of the 500 weight carries its own family name.
+    out property <string> display-font: "Chakra Petch";
+    out property <string> display-medium-font: "Chakra Petch Medium";
+    out property <string> data-font: "Share Tech Mono";
+
+    // Animations are position and opacity only, at most 150 ms, and can be turned off.
+    in-out property <bool> animations: true;
+    out property <duration> quick: animations ? 120ms : 0ms;
+}
+
+// Panel with chamfered (cut) top-left and bottom-right corners, HUD style.
+export component Chamfer inherits Path {
+    in property <length> cut: 10px;
+    in property <brush> panel-fill: Theme.void-2;
+    in property <brush> edge: Theme.line;
+    in property <length> edge-width: 1px;
+
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    fill: panel-fill;
+    stroke: edge;
+    stroke-width: edge-width;
+
+    property <float> w: self.width / 1px - self.edge-width / 1px / 2;
+    property <float> h: self.height / 1px - self.edge-width / 1px / 2;
+    property <float> o: self.edge-width / 1px / 2;
+    property <float> c: self.cut / 1px;
+
+    MoveTo {
+        x: o + c;
+        y: o;
+    }
+
+    LineTo {
+        x: w;
+        y: o;
+    }
+
+    LineTo {
+        x: w;
+        y: h - c;
+    }
+
+    LineTo {
+        x: w - c;
+        y: h;
+    }
+
+    LineTo {
+        x: o;
+        y: h;
+    }
+
+    LineTo {
+        x: o;
+        y: o + c;
+    }
+
+    Close { }
+}
+
+// Square corner brackets at the four corners of this element.
+// Place it around the target, e.g. x: -4px; width: target.width + 8px.
+export component Brackets inherits Rectangle {
+    in property <length> arm: 12px;
+    in property <length> thickness: 2px;
+    in property <color> tint: Theme.neon;
+
+    // top-left
+    Rectangle { x: 0; y: 0; width: arm; height: thickness; background: tint; }
+    Rectangle { x: 0; y: 0; width: thickness; height: arm; background: tint; }
+    // top-right
+    Rectangle { x: parent.width - arm; y: 0; width: arm; height: thickness; background: tint; }
+    Rectangle { x: parent.width - thickness; y: 0; width: thickness; height: arm; background: tint; }
+    // bottom-left
+    Rectangle { x: 0; y: parent.height - thickness; width: arm; height: thickness; background: tint; }
+    Rectangle { x: 0; y: parent.height - arm; width: thickness; height: arm; background: tint; }
+    // bottom-right
+    Rectangle { x: parent.width - arm; y: parent.height - thickness; width: arm; height: thickness; background: tint; }
+    Rectangle { x: parent.width - thickness; y: parent.height - arm; width: thickness; height: arm; background: tint; }
+}
+
+// Static scanlines; size it to what it covers. Never animated.
+export component Scanlines inherits Image {
+    source: @image-url("scanline.png");
+    horizontal-tiling: repeat;
+    vertical-tiling: repeat;
+}
+
+// A device button drawn as a key cap: "A", "B", "START"...
+export component KeyCap inherits Rectangle {
+    in property <string> label;
+    in property <bool> lit: false;
+    height: 16px;
+    width: max(16px, cap.preferred-width + 8px);
+    border-width: 1px;
+    border-color: lit ? Theme.neon : Theme.ink-faint;
+    cap := Text {
+        text: root.label;
+        font-family: Theme.data-font;
+        font-size: 11px;
+        color: root.lit ? Theme.neon : Theme.ink-dim;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Key cap followed by what it does.
+export component Hint inherits HorizontalLayout {
+    in property <string> key;
+    in property <string> action;
+    spacing: 5px;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        KeyCap {
+            label: root.key;
+        }
+    }
+
+    Text {
+        text: root.action;
+        font-family: Theme.display-medium-font;
+        font-size: 12px;
+        color: Theme.ink-dim;
+        vertical-alignment: center;
+    }
+}

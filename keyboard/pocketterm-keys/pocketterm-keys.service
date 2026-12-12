@@ -1,0 +1,11 @@
+[Unit]
+Description=PocketTerm35 volume keys (Fn+W/E/R)
+After=sound.target
+
+[Service]
+ExecStart=/usr/local/sbin/pocketterm-keys
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

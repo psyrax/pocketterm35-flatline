@@ -1,0 +1,346 @@
+//! Glue between the Network screen and the system backend.
+//!
+//! Every NetworkManager call runs on one worker thread, in order, so a scan and a connect never
+//! overlap; results come back to the UI thread with `upgrade_in_event_loop`. The screen refreshes
+//! every few seconds only while it is open; on Home the status bar address refreshes slowly.
+
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::sync::Arc;
+
+use std::time::Duration;
+
+use flatline_core::{ConnectError, Details, NetStatus, SystemBackend, WifiNetwork};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+
+use crate::{DetailLine, HomeWindow, WifiRow};
+
+type Job = Box<dyn FnOnce(&dyn SystemBackend) + Send>;
+
+#[derive(Clone)]
+pub struct Worker {
+    tx: mpsc::Sender<Job>,
+}
+
+impl Worker {
+    pub fn start(backend: Arc<dyn SystemBackend>) -> Self {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("flatline-net".into())
+            .spawn(move || {
+                for job in rx {
+                    job(backend.as_ref());
+                }
+            })
+            .expect("cannot start the network worker thread");
+        Self { tx }
+    }
+
+    pub fn run(&self, job: impl FnOnce(&dyn SystemBackend) + Send + 'static) {
+        let _ = self.tx.send(Box::new(job));
+    }
+}
+
+fn row(n: &WifiNetwork) -> WifiRow {
+    WifiRow {
+        ssid: n.ssid.as_str().into(),
+        strength: n.strength as i32,
+        security: n.security.as_str().into(),
+        saved: n.saved,
+        active: n.active,
+        mixed: n.mixed_security,
+    }
+}
+
+/// Labels and values come from Rust in English; `say` in home.slint translates the known ones.
+fn lines(window: &HomeWindow, d: &Details) -> ModelRc<DetailLine> {
+    let v: Vec<DetailLine> = d
+        .iter()
+        .map(|(l, v)| DetailLine { label: window.invoke_say(l.into(), "".into()), value: window.invoke_say(v.into(), "".into()) })
+        .collect();
+    ModelRc::new(VecModel::from(v))
+}
+
+fn status_address(st: &NetStatus) -> String {
+    match (&st.wifi_ssid, &st.wifi_ip4, &st.ethernet_ip4) {
+        (_, _, Some(eth)) => format!("ETH {}", strip_prefix_len(eth)),
+        (Some(ssid), Some(ip), _) => format!("{ssid} {}", strip_prefix_len(ip)),
+        (Some(ssid), None, _) => ssid.clone(),
+        _ => String::new(),
+    }
+}
+
+fn strip_prefix_len(cidr: &str) -> &str {
+    cidr.split('/').next().unwrap_or(cidr)
+}
+
+fn ethernet_details(st: &NetStatus) -> Details {
+    if !st.ethernet_present {
+        return vec![("Ethernet".into(), "not present".into())];
+    }
+    vec![
+        ("State".into(), st.ethernet_state.clone()),
+        ("Address".into(), st.ethernet_ip4.clone().unwrap_or_else(|| "-".into())),
+        ("MAC".into(), st.ethernet_mac.clone().unwrap_or_else(|| "-".into())),
+    ]
+}
+
+fn device_details(hostname: &str, st: &NetStatus, ssh: &str) -> Details {
+    vec![
+        ("Name".into(), hostname.into()),
+        ("Wi-Fi".into(), st.wifi_ssid.clone().unwrap_or_else(|| "-".into())),
+        ("Address".into(), st.wifi_ip4.clone().or_else(|| st.ethernet_ip4.clone()).unwrap_or_else(|| "-".into())),
+        ("SSH".into(), ssh.into()),
+        ("Connect with".into(), format!("ssh {}@{hostname}.local", crate::account_name())),
+    ]
+}
+
+/// Read everything the screen shows and put it on the window.
+pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
+    let weak = weak.clone();
+    worker.run(move |b| {
+        let hostname = b.hostname();
+        let status = b.net_status();
+        let networks = if full { Some(b.wifi_networks()) } else { None };
+        let ssh = if full { b.ssh_state() } else { String::new() };
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            match &status {
+                Ok(st) => {
+                    w.set_address(status_address(st).into());
+                    w.set_wifi_enabled(st.wifi_enabled);
+                    if full {
+                        w.set_ethernet_lines(lines(&w, &ethernet_details(st)));
+                        w.set_device_lines(lines(&w, &device_details(&hostname, st, &ssh)));
+                    }
+                }
+                Err(e) => {
+                    eprintln!("flatline-home: network status: {e}");
+                    w.set_address("".into());
+                }
+            }
+            match networks {
+                Some(Ok(nets)) => {
+                    let rows: Vec<WifiRow> = nets.iter().map(row).collect();
+                    w.set_networks(ModelRc::new(VecModel::from(rows)));
+                }
+                Some(Err(e)) => {
+                    eprintln!("flatline-home: wifi list: {e}");
+                    w.set_net_error(w.invoke_say("failed".into(), e.into()));
+                }
+                None => {}
+            }
+        });
+    });
+}
+
+fn busy(weak: &Weak<HomeWindow>, key: &'static str, arg: String) {
+    let _ = weak.upgrade_in_event_loop(move |w| {
+        w.set_net_error("".into());
+        w.set_net_busy(if key.is_empty() { SharedString::new() } else { w.invoke_say(key.into(), arg.into()) });
+    });
+}
+
+fn fail(weak: &Weak<HomeWindow>, e: String) {
+    eprintln!("flatline-home: network: {e}");
+    let _ = weak.upgrade_in_event_loop(move |w| {
+        w.set_net_busy("".into());
+        w.set_net_error(w.invoke_say("failed".into(), e.into()));
+    });
+}
+
+/// Wire the Network screen's callbacks. Returns the timer that keeps it fresh (keep it alive).
+pub fn wire(window: &HomeWindow, worker: &Worker) -> Rc<Timer> {
+    let worker = worker.clone();
+    let weak = window.as_weak();
+
+    // Status bar address at start, then slowly; faster with the Network screen open.
+    refresh(&worker, &weak, false);
+    let timer = Rc::new(Timer::default());
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        timer.start(TimerMode::Repeated, Duration::from_secs(5), move || {
+            if let Some(w) = weak.upgrade() {
+                let on_network = w.get_screen() == "network";
+                // On Home only every 30 s: tick counts 5 s steps.
+                thread_local!(static TICK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+                let tick = TICK.with(|t| {
+                    t.set(t.get().wrapping_add(1));
+                    t.get()
+                });
+                // While a connect runs, a refresh would only queue up behind it.
+                if w.get_net_busy().is_empty() && (on_network || tick.is_multiple_of(6)) {
+                    refresh(&worker, &weak, on_network);
+                }
+            }
+        });
+    }
+
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        crate::on_screen(move |name| {
+            if name == "network" {
+                if let Some(w) = weak.upgrade() {
+                    w.set_net_error("".into());
+                }
+                let weak2 = weak.clone();
+                // Fresh scan on entry; the list fills in as results arrive.
+                worker.run(move |b| {
+                    busy(&weak2, "scanning", String::new());
+                    let _ = b.wifi_scan();
+                });
+                refresh(&worker, &weak, true);
+                let weak3 = weak.clone();
+                worker.run(move |_| {
+                    std::thread::sleep(Duration::from_secs(3));
+                    busy(&weak3, "", String::new());
+                });
+                refresh(&worker, &weak, true);
+            }
+        });
+    }
+
+    window.on_net_tab_changed(|_| {});
+
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_scan(move || {
+            let weak2 = weak.clone();
+            worker.run(move |b| {
+                busy(&weak2, "scanning", String::new());
+                if let Err(e) = b.wifi_scan() {
+                    // NM refuses scans that come too close together; the list is still fine.
+                    eprintln!("flatline-home: scan: {e}");
+                }
+                std::thread::sleep(Duration::from_secs(3));
+                busy(&weak2, "", String::new());
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
+
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_toggle_wifi(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let on = !w.get_wifi_enabled();
+            let weak2 = weak.clone();
+            worker.run(move |b| {
+                busy(&weak2, if on { "turning-on" } else { "turning-off" }, String::new());
+                match b.set_wifi_enabled(on) {
+                    Ok(()) => {
+                        if on {
+                            // The radio needs a moment before it can scan.
+                            std::thread::sleep(Duration::from_secs(3));
+                            let _ = b.wifi_scan();
+                            std::thread::sleep(Duration::from_secs(2));
+                        }
+                        busy(&weak2, "", String::new());
+                    }
+                    Err(e) => fail(&weak2, e),
+                }
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
+
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_details(move |net| {
+            let ssid = net.ssid.to_string();
+            let weak2 = weak.clone();
+            worker.run(move |b| match b.wifi_details(&ssid) {
+                Ok(d) => {
+                    let _ = weak2.upgrade_in_event_loop(move |w| {
+                        w.set_details_heading(ssid.into());
+                        w.set_details_lines(lines(&w, &d));
+                        w.invoke_open_overlay("details".into());
+                    });
+                }
+                Err(e) => fail(&weak2, e),
+            });
+        });
+    }
+
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_forget(move |ssid| {
+            let ssid = ssid.to_string();
+            let weak2 = weak.clone();
+            eprintln!("flatline-home: forget {ssid:?}");
+            worker.run(move |b| match b.wifi_forget(&ssid) {
+                Ok(n) => {
+                    eprintln!("flatline-home: forgot {n} saved connection(s) for {ssid:?}");
+                    busy(&weak2, "", String::new());
+                }
+                Err(e) => fail(&weak2, e),
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
+
+    // Connect: a saved or open network goes straight away; otherwise ask for the password first.
+    let connect = {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        move |ssid: String, password: Option<String>, hidden: bool| {
+            let weak2 = weak.clone();
+            eprintln!("flatline-home: connect {ssid:?} (password given: {}, hidden: {hidden})", password.is_some());
+            worker.run(move |b| {
+                busy(&weak2, "connecting-to", ssid.clone());
+                let result = b.wifi_connect(&ssid, password.as_deref(), hidden);
+                busy(&weak2, "", String::new());
+                match result {
+                    Ok(()) => eprintln!("flatline-home: connected to {ssid:?}"),
+                    Err(ConnectError::NeedsPassword) => {
+                        let wrong = password.is_some();
+                        let _ = weak2.upgrade_in_event_loop(move |w| {
+                            w.set_password_error(if wrong { w.invoke_say("wrong-password".into(), "".into()) } else { "".into() });
+                            w.invoke_ask_password(ssid.into(), hidden);
+                        });
+                    }
+                    Err(ConnectError::Other(e)) => fail(&weak2, e),
+                }
+            });
+            refresh(&worker, &weak, true);
+        }
+    };
+
+    {
+        let connect = connect.clone();
+        let weak = weak.clone();
+        window.on_net_connect(move |net| {
+            if net.active {
+                return;
+            }
+            let needs_pw = net.security != "Open" && !net.saved;
+            if needs_pw {
+                if let Some(w) = weak.upgrade() {
+                    w.set_password_error("".into());
+                    w.invoke_ask_password(net.ssid, false);
+                }
+            } else {
+                connect(net.ssid.to_string(), None, false);
+            }
+        });
+    }
+
+    window.on_net_submit(move |ssid, password, hidden| {
+        let pw = if password.is_empty() { None } else { Some(password.to_string()) };
+        connect(ssid.to_string(), pw, hidden);
+    });
+
+    timer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_address_prefers_ethernet_then_wifi() {
+        let mut st = NetStatus { wifi_ssid: Some("casa".into()), wifi_ip4: Some("192.168.1.42/24".into()), ..Default::default() };
+        assert_eq!(status_address(&st), "casa 192.168.1.42");
+        st.ethernet_ip4 = Some("10.0.0.5/8".into());
+        assert_eq!(status_address(&st), "ETH 10.0.0.5");
+        assert_eq!(status_address(&NetStatus::default()), "");
+    }
+}

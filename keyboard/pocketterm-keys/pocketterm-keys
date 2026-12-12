@@ -1,0 +1,287 @@
+#!/usr/bin/python3
+"""pocketterm-keys: system-wide volume keys for the PocketTerm35.
+
+Listens (read-only, no grab) to every input device that has KEY_VOLUMEUP, so it
+works whoever owns the screen (flatline, Sono, Kine, the console). Fn+W/E/R on
+the keyboard send MUTE / VOLUMEDOWN / VOLUMEUP. The level lives in the ALSA
+softvol control "Master" (see /etc/asound.conf); mute remembers the level.
+The current state is written to /run/pocketterm-keys/volume ("45" or "muted 45")
+so a UI can show it.
+
+It also talks to the keyboard firmware (pocketterm-keyboard 1.0) on its data serial port, the
+Pico's CDC interface that is not the REPL console (-if00):
+- "bl <1-10>" from the board (Fn+- / Fn+=) goes to /run/pocketterm-keys/brightness and is saved
+  in /var/lib/pocketterm-keys/brightness, which is sent back when the board (re)connects;
+- "off" / "on" written to the FIFO /run/pocketterm-keys/screen (group input) become
+  "screen off|on" for the board, which switches the panel backlight; the board's answer goes to
+  /run/pocketterm-keys/screen-state;
+- every 30 s it asks "temp" (firmware 1.1) and writes the RP2040's temperature to
+  /run/pocketterm-keys/keyboard-temp.
+With the original firmware there is no data port and this part stays idle.
+"""
+import glob, grp, os, select, stat, struct, subprocess, sys, termios, time, tty
+
+KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP = 113, 114, 115
+EV_KEY = 1
+FMT = "llHHi"
+SIZE = struct.calcsize(FMT)
+STEP = int(os.environ.get("VOLUME_STEP", "5"))
+CONTROL = os.environ.get("VOLUME_CONTROL", "Master")
+STATE_DIR = "/run/pocketterm-keys"
+RESCAN = 5.0
+SERIAL_GLOB = "/dev/serial/by-id/usb-My_Company_My_Custom_Pico_*-if*"
+SAVED_BRIGHTNESS = "/var/lib/pocketterm-keys/brightness"
+SCREEN_FIFO = f"{STATE_DIR}/screen"
+
+
+def log(msg):
+    print(f"pocketterm-keys: {msg}", flush=True)
+
+
+def has_key(event, code):
+    """True if /sys says the device can send this key code."""
+    try:
+        words = open(f"/sys/class/input/{event}/device/capabilities/key").read().split()
+    except OSError:
+        return False
+    bits = 0
+    for word in words:  # most significant word first, each one a long (64 bits here)
+        bits = (bits << 64) | int(word, 16)
+    return bool(bits >> code & 1)
+
+
+def level():
+    out = subprocess.run(["amixer", "sget", CONTROL], capture_output=True, text=True, timeout=5).stdout
+    for token in out.split():
+        if token.startswith("[") and token.endswith("%]"):
+            return int(token[1:-2])
+    return None
+
+
+def set_level(percent):
+    percent = max(0, min(100, percent))
+    subprocess.run(["amixer", "-q", "sset", CONTROL, f"{percent}%"], timeout=5)
+    return percent
+
+
+def write_state(text, name="volume", directory=None):
+    directory = directory or STATE_DIR
+    os.makedirs(directory, exist_ok=True)
+    tmp = f"{directory}/{name}.new"
+    with open(tmp, "w") as f:
+        f.write(text + "\n")
+    os.replace(tmp, f"{directory}/{name}")
+
+
+def data_port():
+    """The keyboard's data serial port: any of its CDC interfaces except the console (-if00)."""
+    ports = sorted(p for p in glob.glob(SERIAL_GLOB) if not p.endswith("-if00"))
+    return ports[0] if ports else None
+
+
+class Board:
+    """Line protocol with the keyboard firmware. fd is None while the port is not there."""
+
+    def __init__(self):
+        self.fd = None
+        self.path = None
+        self.buf = b""
+        self.restoring = None   # saved level being put back; reports until it sticks are not saved
+
+    def open(self):
+        path = data_port()
+        if path is None:
+            return
+        try:
+            fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            tty.setraw(fd)
+            attrs = termios.tcgetattr(fd)
+            attrs[2] |= termios.CLOCAL  # no modem control lines on a USB CDC port
+            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        except OSError as e:
+            log(f"cannot open {path}: {e}")
+            return
+        self.fd, self.path, self.buf = fd, path, b""
+        log(f"keyboard data port {path}")
+        self.restore()
+        self.send("get")
+
+    def restore(self):
+        """Put the saved brightness back. The board starts at 10 after every reset or code reload,
+        and says so in its hello; that report must not overwrite what the user chose."""
+        try:
+            saved = int(open(SAVED_BRIGHTNESS).read().strip())
+        except (OSError, ValueError):
+            return
+        if 1 <= saved <= 10:
+            self.restoring = saved
+            self.send(f"bl {saved}")
+
+    def handle(self, line):
+        words = line.split()
+        if len(words) == 2 and words[0] == "bl" and words[1].isdigit():
+            if self.restoring is not None and int(words[1]) != self.restoring:
+                return  # the board's start value, before our "bl" arrives
+            self.restoring = None
+            write_state(words[1], "brightness")
+            write_state(words[1], "brightness", os.path.dirname(SAVED_BRIGHTNESS))
+            log(f"brightness {words[1]}/10")
+        elif len(words) == 2 and words[0] == "screen":
+            write_state(words[1], "screen-state")
+            log(f"screen {words[1]}")
+        elif len(words) == 2 and words[0] == "temp":
+            write_state(words[1], "keyboard-temp")
+        elif words[:1] == ["hello"]:
+            log(line)
+            self.restore()  # the board (re)started, maybe without the port closing (code reload)
+        elif line:
+            log(f"keyboard says: {line}")
+
+    def close(self):
+        if self.fd is not None:
+            log(f"lost keyboard data port {self.path}")
+            os.close(self.fd)
+        self.fd = None
+
+    def send(self, line):
+        if self.fd is None:
+            return
+        try:
+            os.write(self.fd, (line + "\n").encode())
+        except OSError as e:
+            log(f"write to keyboard failed: {e}")
+            self.close()
+
+    def read_lines(self):
+        try:
+            data = os.read(self.fd, 256)
+        except BlockingIOError:
+            return []
+        except OSError:
+            data = b""
+        if not data:
+            self.close()
+            return []
+        self.buf += data
+        lines = []
+        while b"\n" in self.buf:
+            line, self.buf = self.buf.split(b"\n", 1)
+            lines.append(line.decode(errors="replace").strip())
+        if len(self.buf) > 256:
+            self.buf = b""
+        return lines
+
+
+def screen_fifo():
+    """Create the FIFO flatline writes to; returns (read fd, keep-open write fd)."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    try:
+        is_fifo = stat.S_ISFIFO(os.lstat(SCREEN_FIFO).st_mode)
+    except FileNotFoundError:
+        is_fifo = None
+    if not is_fifo:
+        if is_fifo is False:
+            os.unlink(SCREEN_FIFO)
+        os.mkfifo(SCREEN_FIFO)
+    os.chmod(SCREEN_FIFO, 0o660)
+    try:
+        os.chown(SCREEN_FIFO, 0, grp.getgrnam("input").gr_gid)
+    except KeyError:
+        log("no group 'input'; the screen FIFO stays root-only")
+    rfd = os.open(SCREEN_FIFO, os.O_RDONLY | os.O_NONBLOCK)
+    wfd = os.open(SCREEN_FIFO, os.O_WRONLY | os.O_NONBLOCK)  # so readers never see EOF
+    return rfd, wfd
+
+
+def main():
+    devices = {}  # fd -> (event, name)
+    muted_at = None  # level before mute, or None
+    last_scan = 0.0
+    current = level()
+    if current is None:
+        log(f"no ALSA control '{CONTROL}' yet; it appears after the first sound plays (softvol)")
+    else:
+        write_state(str(current))
+        log(f"volume {current}%")
+    board = Board()
+    fifo, _keep = screen_fifo()
+    fifo_buf = b""
+    last_temp = 0.0
+    while True:
+        now = time.monotonic()
+        if board.fd is not None and now - last_temp >= 30:
+            last_temp = now
+            board.send("temp")
+        if now - last_scan > RESCAN:
+            last_scan = now
+            if board.fd is None:
+                board.open()
+            known = {ev for ev, _ in devices.values()}
+            for path in sorted(glob.glob("/dev/input/event*")):
+                event = os.path.basename(path)
+                if event in known or not has_key(event, KEY_VOLUMEUP):
+                    continue
+                try:
+                    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                except OSError as e:
+                    log(f"cannot open {path}: {e}")
+                    continue
+                name = open(f"/sys/class/input/{event}/device/name").read().strip()
+                devices[fd] = (event, name)
+                log(f"listening on {event} ({name})")
+        watched = list(devices) + [fifo] + ([board.fd] if board.fd is not None else [])
+        ready, _, _ = select.select(watched, [], [], min(RESCAN, max(0.1, 30 - (now - last_temp))))
+        if board.fd is not None and board.fd in ready:
+            for line in board.read_lines():
+                board.handle(line)
+        if fifo in ready:
+            fifo_buf += os.read(fifo, 256)
+            while b"\n" in fifo_buf:
+                want, fifo_buf = fifo_buf.split(b"\n", 1)
+                want = want.decode(errors="replace").strip()
+                if want in ("on", "off"):
+                    board.send(f"screen {want}")
+            if len(fifo_buf) > 256:
+                fifo_buf = b""
+        for fd in ready:
+            if fd not in devices:
+                continue
+            try:
+                data = os.read(fd, SIZE * 64)
+            except OSError:  # unplugged
+                log(f"lost {devices[fd][0]} ({devices[fd][1]})")
+                os.close(fd)
+                del devices[fd]
+                continue
+            for i in range(0, len(data) - SIZE + 1, SIZE):
+                _, _, typ, code, value = struct.unpack(FMT, data[i:i + SIZE])
+                if typ != EV_KEY or value == 0 or code not in (KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP):
+                    continue  # value 1 = press, 2 = autorepeat: both step the volume
+                current = level()
+                if current is None:
+                    log(f"key {code} but no '{CONTROL}' control yet")
+                    continue
+                if code == KEY_MUTE and value == 1:
+                    if muted_at is None:
+                        muted_at = current
+                        set_level(0)
+                        write_state(f"muted {muted_at}")
+                        log(f"muted (was {muted_at}%)")
+                    else:
+                        restored = set_level(muted_at)
+                        muted_at = None
+                        write_state(str(restored))
+                        log(f"unmuted at {restored}%")
+                elif code in (KEY_VOLUMEDOWN, KEY_VOLUMEUP):
+                    base = muted_at if muted_at is not None else current
+                    muted_at = None
+                    new = set_level(base + (STEP if code == KEY_VOLUMEUP else -STEP))
+                    write_state(str(new))
+                    log(f"volume {new}%")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

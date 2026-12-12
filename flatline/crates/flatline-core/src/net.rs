@@ -1,0 +1,557 @@
+//! Network types and the NetworkManager D-Bus client.
+//!
+//! The UI runs as the user of the active local session, who is in `netdev`: NetworkManager's polkit
+//! rules let that user scan, connect, toggle Wi-Fi and add or delete system connections without a
+//! password. Nothing here needs root, so it does not go through flatline-helper.
+//!
+//! Passwords are only ever passed to NetworkManager. They are never logged or stored here.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// One Wi-Fi network as the list shows it (access points with the same SSID are merged).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    /// 0-100
+    pub strength: u8,
+    /// "Open", "WEP", "WPA", "WPA2", "WPA3", "802.1X"
+    pub security: String,
+    pub frequency_mhz: u32,
+    /// NetworkManager has a saved connection for it.
+    pub saved: bool,
+    /// We are connected to it now.
+    pub active: bool,
+    /// Access points with this SSID advertise different security (possible evil twin).
+    /// flatline refuses to create a new connection to such a network.
+    pub mixed_security: bool,
+}
+
+impl WifiNetwork {
+    pub fn needs_password(&self) -> bool {
+        !matches!(self.security.as_str(), "Open")
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetStatus {
+    pub wifi_present: bool,
+    pub wifi_enabled: bool,
+    pub wifi_ssid: Option<String>,
+    pub wifi_ip4: Option<String>,
+    pub ethernet_present: bool,
+    /// "connected", "no cable", "disconnected", "connecting", ...
+    pub ethernet_state: String,
+    pub ethernet_ip4: Option<String>,
+    pub ethernet_mac: Option<String>,
+}
+
+/// Label / value pairs for a details view. Labels are English source strings; the UI translates.
+pub type Details = Vec<(String, String)>;
+
+/// Why a connect attempt did not end connected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectError {
+    /// The network needs a password we do not have, or the one given was refused.
+    NeedsPassword,
+    Other(String),
+}
+
+impl std::fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NeedsPassword => f.write_str("wrong or missing password"),
+            Self::Other(s) => f.write_str(s),
+        }
+    }
+}
+
+/// Wi-Fi channel from a frequency in MHz (0 when unknown).
+pub fn channel(frequency_mhz: u32) -> u32 {
+    match frequency_mhz {
+        2484 => 14,
+        2412..=2472 => (frequency_mhz - 2407) / 5,
+        5955..=7115 => (frequency_mhz - 5950) / 5,
+        5000..=5900 => (frequency_mhz - 5000) / 5,
+        _ => 0,
+    }
+}
+
+// NM80211ApSecurityFlags
+const SEC_PAIR_WEP40: u32 = 0x1;
+const SEC_KEY_MGMT_PSK: u32 = 0x100;
+const SEC_KEY_MGMT_8021X: u32 = 0x200;
+const SEC_KEY_MGMT_SAE: u32 = 0x400;
+const SEC_KEY_MGMT_OWE: u32 = 0x800;
+const AP_FLAGS_PRIVACY: u32 = 0x1;
+
+/// Human label for an access point's security, from NetworkManager's flags.
+pub fn security_label(flags: u32, wpa_flags: u32, rsn_flags: u32) -> &'static str {
+    if (rsn_flags | wpa_flags) & SEC_KEY_MGMT_8021X != 0 {
+        "802.1X"
+    } else if rsn_flags & SEC_KEY_MGMT_SAE != 0 && rsn_flags & SEC_KEY_MGMT_PSK == 0 {
+        "WPA3"
+    } else if rsn_flags & SEC_KEY_MGMT_PSK != 0 {
+        "WPA2"
+    } else if wpa_flags & SEC_KEY_MGMT_PSK != 0 {
+        "WPA"
+    } else if rsn_flags & SEC_KEY_MGMT_OWE != 0 {
+        "OWE"
+    } else if flags & AP_FLAGS_PRIVACY != 0 || (wpa_flags | rsn_flags) & SEC_PAIR_WEP40 != 0 {
+        "WEP"
+    } else {
+        "Open"
+    }
+}
+
+/// Rank of a security label: higher is stronger. Used so that one open access point (an evil
+/// twin, or a misconfigured repeater) cannot make a protected SSID look open.
+pub fn security_rank(label: &str) -> u8 {
+    match label {
+        "Open" => 0,
+        "OWE" => 1,
+        "WEP" => 2,
+        "WPA" => 3,
+        "WPA2" => 4,
+        "WPA3" => 5,
+        "802.1X" => 6,
+        _ => 7, // unknown: treat as protected
+    }
+}
+
+/// Merge access points into networks: one row per SSID, strongest signal first, hidden SSIDs
+/// dropped. A row we are connected to shows the security of the access point in use; any other
+/// row shows the strongest security its access points advertise, so one open access point (an
+/// evil twin, or a misconfigured repeater) cannot make a protected SSID look open. Disagreement
+/// between access points is flagged in `mixed_security`.
+pub fn merge_networks(mut aps: Vec<WifiNetwork>) -> Vec<WifiNetwork> {
+    aps.retain(|ap| !ap.ssid.trim().is_empty());
+    // Active first, then by strength.
+    aps.sort_by(|a, b| b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)));
+    let mut out: Vec<WifiNetwork> = Vec::new();
+    for ap in aps {
+        if let Some(seen) = out.iter_mut().find(|n| n.ssid == ap.ssid) {
+            seen.saved |= ap.saved;
+            seen.mixed_security |= ap.security != seen.security;
+            // `out` holds the active access point first when there is one: its security stays.
+            if !seen.active && security_rank(&ap.security) > security_rank(&seen.security) {
+                seen.security = ap.security;
+            }
+            seen.active |= ap.active;
+        } else {
+            out.push(ap);
+        }
+    }
+    out
+}
+
+pub fn device_state_label(state: u32) -> &'static str {
+    match state {
+        10 => "unmanaged",
+        20 => "no cable",
+        30 => "disconnected",
+        40..=90 => "connecting",
+        100 => "connected",
+        110 => "disconnecting",
+        120 => "failed",
+        _ => "unknown",
+    }
+}
+
+pub use linux::NetworkManager;
+
+// Builds everywhere (zbus is pure Rust); only works where there is a system bus with NetworkManager.
+mod linux {
+    use super::*;
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
+
+    const NM: &str = "org.freedesktop.NetworkManager";
+    const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+    const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+    const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+    const AP: &str = "org.freedesktop.NetworkManager.AccessPoint";
+    const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
+    const SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+    const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+    const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+    const IP4: &str = "org.freedesktop.NetworkManager.IP4Config";
+
+    const TYPE_ETHERNET: u32 = 1;
+    const TYPE_WIFI: u32 = 2;
+
+    type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+
+    fn err(e: impl std::fmt::Display) -> String {
+        e.to_string()
+    }
+
+    pub struct NetworkManager {
+        bus: Connection,
+    }
+
+    struct SavedWifi {
+        path: OwnedObjectPath,
+        ssid: String,
+    }
+
+    impl NetworkManager {
+        pub fn connect() -> Result<Self, String> {
+            let bus = Connection::system().map_err(|e| format!("cannot reach the system D-Bus: {e}"))?;
+            Ok(Self { bus })
+        }
+
+        fn proxy(&self, path: &str, iface: &'static str) -> Result<Proxy<'_>, String> {
+            Proxy::new(&self.bus, NM, path.to_owned(), iface).map_err(err)
+        }
+
+        fn device(&self, kind: u32) -> Result<Option<OwnedObjectPath>, String> {
+            let nm = self.proxy(NM_PATH, NM)?;
+            let devices: Vec<OwnedObjectPath> = nm.call("GetDevices", &()).map_err(err)?;
+            for dev in devices {
+                let t: u32 = self.proxy(dev.as_str(), DEVICE)?.get_property("DeviceType").map_err(err)?;
+                if t == kind {
+                    return Ok(Some(dev));
+                }
+            }
+            Ok(None)
+        }
+
+        fn wifi_device(&self) -> Result<OwnedObjectPath, String> {
+            self.device(TYPE_WIFI)?.ok_or_else(|| "this device has no Wi-Fi adapter".to_owned())
+        }
+
+        fn ip4(&self, device: &str) -> Result<(Vec<String>, String, Vec<String>), String> {
+            let path: OwnedObjectPath = self.proxy(device, DEVICE)?.get_property("Ip4Config").map_err(err)?;
+            if path.as_str() == "/" {
+                return Ok((vec![], String::new(), vec![]));
+            }
+            let ip = self.proxy(path.as_str(), IP4)?;
+            let data: Vec<HashMap<String, OwnedValue>> = ip.get_property("AddressData").map_err(err)?;
+            let addrs = data
+                .iter()
+                .filter_map(|m| {
+                    let a: String = m.get("address")?.try_clone().ok()?.try_into().ok()?;
+                    let p: u32 = m.get("prefix")?.try_clone().ok()?.try_into().ok()?;
+                    Some(format!("{a}/{p}"))
+                })
+                .collect();
+            let gateway: String = ip.get_property("Gateway").unwrap_or_default();
+            let dns: Vec<HashMap<String, OwnedValue>> = ip.get_property("NameserverData").unwrap_or_default();
+            let dns = dns
+                .iter()
+                .filter_map(|m| m.get("address")?.try_clone().ok()?.try_into().ok())
+                .collect();
+            Ok((addrs, gateway, dns))
+        }
+
+        fn saved_wifi(&self) -> Result<Vec<SavedWifi>, String> {
+            let settings = self.proxy(SETTINGS_PATH, SETTINGS)?;
+            let paths: Vec<OwnedObjectPath> = settings.call("ListConnections", &()).map_err(err)?;
+            let mut out = Vec::new();
+            for path in paths {
+                let s: Settings = self.proxy(path.as_str(), CONNECTION)?.call("GetSettings", &()).map_err(err)?;
+                let Some(wifi) = s.get("802-11-wireless") else { continue };
+                let Some(ssid) = wifi.get("ssid") else { continue };
+                let bytes: Vec<u8> = ssid.try_clone().map_err(err)?.try_into().map_err(err)?;
+                out.push(SavedWifi { path, ssid: String::from_utf8_lossy(&bytes).into_owned() });
+            }
+            Ok(out)
+        }
+
+        fn active_ssid(&self, dev: &str) -> Result<Option<String>, String> {
+            let ap: OwnedObjectPath = self.proxy(dev, WIRELESS)?.get_property("ActiveAccessPoint").map_err(err)?;
+            if ap.as_str() == "/" {
+                return Ok(None);
+            }
+            let ssid: Vec<u8> = self.proxy(ap.as_str(), AP)?.get_property("Ssid").map_err(err)?;
+            Ok(Some(String::from_utf8_lossy(&ssid).into_owned()))
+        }
+
+        pub fn status(&self) -> Result<NetStatus, String> {
+            let nm = self.proxy(NM_PATH, NM)?;
+            let mut st = NetStatus { wifi_enabled: nm.get_property("WirelessEnabled").map_err(err)?, ..Default::default() };
+            if let Some(dev) = self.device(TYPE_WIFI)? {
+                st.wifi_present = true;
+                st.wifi_ssid = self.active_ssid(dev.as_str())?;
+                st.wifi_ip4 = self.ip4(dev.as_str())?.0.into_iter().next();
+            }
+            if let Some(dev) = self.device(TYPE_ETHERNET)? {
+                st.ethernet_present = true;
+                let d = self.proxy(dev.as_str(), DEVICE)?;
+                let state: u32 = d.get_property("State").map_err(err)?;
+                st.ethernet_state = device_state_label(state).to_owned();
+                st.ethernet_ip4 = self.ip4(dev.as_str())?.0.into_iter().next();
+                st.ethernet_mac = d.get_property::<String>("HwAddress").ok();
+            }
+            Ok(st)
+        }
+
+        pub fn set_wifi_enabled(&self, on: bool) -> Result<(), String> {
+            self.proxy(NM_PATH, NM)?.set_property("WirelessEnabled", on).map_err(err)
+        }
+
+        pub fn scan(&self) -> Result<(), String> {
+            let dev = self.wifi_device()?;
+            let opts: HashMap<&str, Value> = HashMap::new();
+            self.proxy(dev.as_str(), WIRELESS)?.call::<_, _, ()>("RequestScan", &(opts,)).map_err(err)
+        }
+
+        pub fn networks(&self) -> Result<Vec<WifiNetwork>, String> {
+            let dev = self.wifi_device()?;
+            let wireless = self.proxy(dev.as_str(), WIRELESS)?;
+            let aps: Vec<OwnedObjectPath> = wireless.call("GetAllAccessPoints", &()).map_err(err)?;
+            let active: OwnedObjectPath = wireless.get_property("ActiveAccessPoint").map_err(err)?;
+            let saved: Vec<String> = self.saved_wifi()?.into_iter().map(|s| s.ssid).collect();
+            let mut out = Vec::new();
+            for path in aps {
+                let ap = self.proxy(path.as_str(), AP)?;
+                let ssid: Vec<u8> = ap.get_property("Ssid").map_err(err)?;
+                let ssid = String::from_utf8_lossy(&ssid).into_owned();
+                let flags: u32 = ap.get_property("Flags").unwrap_or(0);
+                let wpa: u32 = ap.get_property("WpaFlags").unwrap_or(0);
+                let rsn: u32 = ap.get_property("RsnFlags").unwrap_or(0);
+                out.push(WifiNetwork {
+                    saved: saved.contains(&ssid),
+                    active: path == active,
+                    strength: ap.get_property("Strength").unwrap_or(0),
+                    frequency_mhz: ap.get_property("Frequency").unwrap_or(0),
+                    security: security_label(flags, wpa, rsn).to_owned(),
+                    ssid,
+                    mixed_security: false,
+                });
+            }
+            Ok(merge_networks(out))
+        }
+
+        pub fn details(&self, ssid: &str) -> Result<Details, String> {
+            let dev = self.wifi_device()?;
+            let nets = self.networks()?;
+            let net = nets.iter().find(|n| n.ssid == ssid);
+            let mut d: Details = vec![("Network".into(), ssid.to_owned())];
+            if let Some(n) = net {
+                d.push(("Signal".into(), format!("{}%", n.strength)));
+                d.push(("Security".into(), n.security.clone()));
+                if n.mixed_security {
+                    d.push(("Warning".into(), "mixed security".into()));
+                }
+                if n.frequency_mhz > 0 {
+                    d.push((
+                        "Channel".into(),
+                        format!("{} ({:.1} GHz)", channel(n.frequency_mhz), n.frequency_mhz as f32 / 1000.0),
+                    ));
+                }
+                d.push(("Saved".into(), if n.saved { "yes" } else { "no" }.into()));
+                if n.active {
+                    let (addrs, gw, dns) = self.ip4(dev.as_str())?;
+                    d.push(("Address".into(), addrs.join(", ")));
+                    d.push(("Gateway".into(), gw));
+                    d.push(("DNS".into(), dns.join(", ")));
+                }
+            }
+            let mac: String = self.proxy(dev.as_str(), DEVICE)?.get_property("HwAddress").unwrap_or_default();
+            d.push(("MAC".into(), mac));
+            Ok(d)
+        }
+
+        pub fn forget(&self, ssid: &str) -> Result<usize, String> {
+            let mut n = 0;
+            for s in self.saved_wifi()?.into_iter().filter(|s| s.ssid == ssid) {
+                self.proxy(s.path.as_str(), CONNECTION)?.call::<_, _, ()>("Delete", &()).map_err(err)?;
+                n += 1;
+            }
+            Ok(n)
+        }
+
+        /// Connect to `ssid`. A saved network is activated as it is unless a new password is given;
+        /// otherwise a new connection is added. A new connection that fails is deleted again, so a
+        /// mistyped password leaves nothing behind.
+        pub fn connect_wifi(&self, ssid: &str, password: Option<&str>, hidden: bool) -> Result<(), ConnectError> {
+            let other = |e: String| ConnectError::Other(e);
+            let dev = self.wifi_device().map_err(other)?;
+            let nm = self.proxy(NM_PATH, NM).map_err(other)?;
+            let saved = self.saved_wifi().map_err(other)?;
+            let existing = saved.iter().find(|s| s.ssid == ssid);
+
+            let (active, created): (OwnedObjectPath, Option<OwnedObjectPath>) = match (existing, password) {
+                (Some(conn), None) => {
+                    let root = OwnedObjectPath::try_from("/").unwrap();
+                    let a = nm
+                        .call("ActivateConnection", &(&conn.path, &dev, &root))
+                        .map_err(|e| other(e.to_string()))?;
+                    (a, None)
+                }
+                (_, password) => {
+                    // A new password for a saved network adds a new connection; the old one is
+                    // only deleted after the new one activates (below), so a failure keeps it.
+                    let net = if hidden { None } else { self.networks().map_err(other)?.into_iter().find(|n| n.ssid == ssid) };
+                    if !hidden && net.is_none() {
+                        return Err(other(format!("{ssid} is not in range any more")));
+                    }
+                    let needs_pw = hidden || net.as_ref().is_some_and(|n| n.needs_password());
+                    if needs_pw && password.is_none_or(str::is_empty) {
+                        return Err(ConnectError::NeedsPassword);
+                    }
+                    // Beacons are unauthenticated: when access points with this name disagree, one of
+                    // them may be fake and could downgrade us (e.g. WPA3 to WPA2-PSK, giving it a
+                    // handshake to crack). A single WPA2/WPA3 transition AP is labelled WPA2 by
+                    // its own flags, so this does not block legitimate mixed-mode networks.
+                    if net.as_ref().is_some_and(|n| n.mixed_security) {
+                        return Err(other(format!(
+                            "access points named {ssid} disagree on security (possible fake access point); not connecting"
+                        )));
+                    }
+                    let key_mgmt = match net.as_ref() {
+                        Some(n) if n.security == "WPA3" => "sae",
+                        _ => "wpa-psk",
+                    };
+                    let mut conn: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+                    conn.insert(
+                        "connection",
+                        HashMap::from([("id", Value::from(ssid)), ("type", Value::from("802-11-wireless"))]),
+                    );
+                    let mut wifi = HashMap::from([("ssid", Value::from(ssid.as_bytes().to_vec())), ("mode", Value::from("infrastructure"))]);
+                    if hidden {
+                        wifi.insert("hidden", Value::from(true));
+                    }
+                    conn.insert("802-11-wireless", wifi);
+                    if let Some(pw) = password.filter(|p| !p.is_empty()) {
+                        conn.insert(
+                            "802-11-wireless-security",
+                            HashMap::from([("key-mgmt", Value::from(key_mgmt)), ("psk", Value::from(pw))]),
+                        );
+                    }
+                    let root = OwnedObjectPath::try_from("/").unwrap();
+                    let (path, active): (OwnedObjectPath, OwnedObjectPath) = nm
+                        .call("AddAndActivateConnection", &(conn, &dev, &root))
+                        .map_err(|e| other(e.to_string()))?;
+                    (active, Some(path))
+                }
+            };
+
+            let result = self.wait_activated(active.as_str(), dev.as_str());
+            let delete = |path: &OwnedObjectPath| {
+                let _ = self.proxy(path.as_str(), CONNECTION).and_then(|p| p.call::<_, _, ()>("Delete", &()).map_err(err));
+            };
+            match (&result, &created) {
+                // Failed: drop only what this attempt created; any saved profile stays as it was.
+                (Err(_), Some(new)) => delete(new),
+                // Worked with a new profile: older profiles for the same SSID are now stale.
+                (Ok(()), Some(new)) => saved.iter().filter(|s| s.ssid == ssid && s.path != *new).for_each(|s| delete(&s.path)),
+                _ => {}
+            }
+            result
+        }
+
+        fn wait_activated(&self, active: &str, dev: &str) -> Result<(), ConnectError> {
+            let deadline = Instant::now() + Duration::from_secs(40);
+            let device = self.proxy(dev, DEVICE).map_err(ConnectError::Other)?;
+            while Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(500));
+                // The active connection object disappears when activation fails.
+                let state: Result<u32, _> = self.proxy(active, ACTIVE).and_then(|p| p.get_property("State").map_err(err));
+                match state {
+                    Ok(2) => return Ok(()),
+                    Ok(3) | Ok(4) | Err(_) => break,
+                    _ => {}
+                }
+            }
+            // NMDeviceStateReason: 7 no secrets, 8-11 supplicant failures (usually a wrong password).
+            let (_, reason): (u32, u32) = device.get_property("StateReason").unwrap_or((0, 0));
+            match reason {
+                7..=11 => Err(ConnectError::NeedsPassword),
+                0 if Instant::now() >= deadline => Err(ConnectError::Other("timed out".into())),
+                r => Err(ConnectError::Other(format!("NetworkManager gave up (reason {r})"))),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn net(ssid: &str, strength: u8, active: bool, saved: bool) -> WifiNetwork {
+        WifiNetwork {
+            ssid: ssid.into(),
+            strength,
+            security: "WPA2".into(),
+            frequency_mhz: 2447,
+            saved,
+            active,
+            mixed_security: false,
+        }
+    }
+
+    #[test]
+    fn channels() {
+        assert_eq!(channel(2412), 1);
+        assert_eq!(channel(2447), 8);
+        assert_eq!(channel(2484), 14);
+        assert_eq!(channel(5180), 36);
+        assert_eq!(channel(5955), 1);
+        assert_eq!(channel(0), 0);
+    }
+
+    #[test]
+    fn security_labels() {
+        assert_eq!(security_label(0, 0, 0), "Open");
+        assert_eq!(security_label(1, 0, 0), "WEP");
+        assert_eq!(security_label(1, 0, 0x188), "WPA2");
+        assert_eq!(security_label(1, 0, 0x588), "WPA2"); // WPA2/WPA3 transition: PSK works
+        assert_eq!(security_label(1, 0, 0x488), "WPA3");
+        assert_eq!(security_label(1, 0, 0x288), "802.1X");
+        assert_eq!(security_label(1, 0x108, 0), "WPA");
+    }
+
+    #[test]
+    fn merges_by_ssid_and_drops_hidden() {
+        let merged = merge_networks(vec![
+            net("casa", 40, false, true),
+            net("", 90, false, false),
+            net("casa", 70, false, false),
+            net("vecino", 80, false, false),
+            net("tel", 20, true, true),
+        ]);
+        let names: Vec<_> = merged.iter().map(|n| (n.ssid.as_str(), n.strength, n.saved)).collect();
+        assert_eq!(names, vec![("tel", 20, true), ("vecino", 80, false), ("casa", 70, true)]);
+    }
+
+    #[test]
+    fn an_open_twin_cannot_downgrade_a_protected_ssid() {
+        let mut twin = net("casa", 90, false, false);
+        twin.security = "Open".into();
+        let merged = merge_networks(vec![twin, net("casa", 30, false, true)]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].security, "WPA2");
+        assert!(merged[0].needs_password());
+        assert!(merged[0].mixed_security);
+        assert_eq!(merged[0].strength, 90);
+    }
+
+    #[test]
+    fn the_active_row_shows_the_security_in_use() {
+        let mut twin = net("casa", 90, true, false);
+        twin.security = "Open".into();
+        let merged = merge_networks(vec![net("casa", 30, false, true), twin]);
+        assert_eq!(merged[0].security, "Open");
+        assert!(merged[0].active && merged[0].mixed_security);
+    }
+
+    #[test]
+    fn a_wpa2_twin_of_a_wpa3_network_is_flagged_not_trusted() {
+        let mut wpa3 = net("casa", 30, false, false);
+        wpa3.security = "WPA3".into();
+        let merged = merge_networks(vec![net("casa", 90, false, false), wpa3]);
+        assert_eq!(merged[0].security, "WPA3");
+        assert!(merged[0].mixed_security);
+    }
+
+    #[test]
+    fn open_networks_need_no_password() {
+        let mut n = net("x", 1, false, false);
+        assert!(n.needs_password());
+        n.security = "Open".into();
+        assert!(!n.needs_password());
+    }
+}

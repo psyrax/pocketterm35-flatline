@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=flatline
+Description=flatline boot splash for the PocketTerm35 (cyberpunk look)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/flatline
+ScriptFile=/usr/share/plymouth/themes/flatline/flatline.script

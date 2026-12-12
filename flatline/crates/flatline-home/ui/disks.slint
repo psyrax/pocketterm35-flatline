@@ -1,0 +1,338 @@
+// The Disks app: every disk and its partitions; X runs a read-only check (SMART health, read
+// speed, filesystem check) and the result opens as a report. Rust: src/disks.rs.
+import { Theme, Chamfer, Brackets } from "theme.slint";
+import { Hints, Title } from "apps.slint";
+import { FileAction } from "files.slint";
+
+export struct DiskRow {
+    title: string,
+    detail: string,
+    // "disk" or "part"
+    kind: string,
+}
+
+export struct ReportLine {
+    key: string,
+    value: string,
+    bad: bool,
+}
+
+export component DisksScreen inherits Rectangle {
+    in property <[DiskRow]> rows;
+    in-out property <int> current: 0;
+    in property <string> status;
+    in property <bool> status-is-error;
+    in property <bool> busy;
+    // "list", "menu", "report"
+    in-out property <string> mode: "list";
+    in property <[FileAction]> menu-items;
+    in-out property <int> menu-current: 0;
+    in property <string> report-title;
+    // "", "ok" (green verdict), "bad" (red verdict), "none" (grey: not available)
+    in property <string> report-verdict-kind;
+    in property <string> report-verdict;
+    in property <[ReportLine]> report-lines;
+    in property <string> report-text;
+
+    callback open-menu(int);
+    callback action(string, int);
+    callback refresh();
+    callback back();
+
+    property <length> row-h: 36px;
+    property <length> list-y: 44px;
+    property <int> visible-rows: Math.max(1, Math.floor((root.height - root.list-y - 28px - 26px) / root.row-h));
+    property <int> first: Math.max(0, Math.min(root.rows.length - root.visible-rows, root.current - Math.floor(root.visible-rows / 2)));
+
+    public function grab() {
+        scope.focus();
+    }
+
+    public function show-mode(m: string) {
+        root.mode = m;
+        root.menu-current = 0;
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (root.mode == "menu") {
+                if (event.text == Key.UpArrow) {
+                    root.menu-current = Math.max(0, root.menu-current - 1);
+                } else if (event.text == Key.DownArrow) {
+                    root.menu-current = Math.min(root.menu-items.length - 1, root.menu-current + 1);
+                } else if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") {
+                    root.mode = "list";
+                    root.action(root.menu-items[root.menu-current].id, root.current);
+                } else if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B" || event.text == "x" || event.text == "X") {
+                    root.mode = "list";
+                }
+                return accept;
+            }
+            if (root.mode == "report") {
+                if (event.text == Key.Escape || event.text == Key.Backspace || event.text == Key.Return || event.text == "a" || event.text == "A" || event.text == "b" || event.text == "B") {
+                    root.mode = "list";
+                }
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.current = Math.max(0, root.current - 1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.current = Math.min(root.rows.length - 1, root.current + 1);
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A" || event.text == "x" || event.text == "X") {
+                if (!root.busy) {
+                    root.open-menu(root.current);
+                }
+                return accept;
+            }
+            if (event.text == "y" || event.text == "Y") {
+                root.refresh();
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Backspace || event.text == "b" || event.text == "B") {
+                root.back();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Title {
+        x: 16px;
+        y: 10px;
+        text: @tr("DISKS");
+    }
+
+    Text {
+        x: 110px;
+        y: 14px;
+        text: @tr("read-only checks: nothing is written to the disks");
+        font-family: Theme.data-font;
+        font-size: 12px;
+        color: Theme.ink-faint;
+    }
+
+    if root.rows.length == 0: Text {
+        x: 16px;
+        y: root.list-y + 10px;
+        text: @tr("No disks found.");
+        font-family: Theme.data-font;
+        font-size: 14px;
+        color: Theme.ink-faint;
+    }
+
+    for d[i] in root.rows: Rectangle {
+        property <bool> on: i == root.current;
+        property <bool> disk: d.kind == "disk";
+        visible: i >= root.first && i < root.first + root.visible-rows;
+        x: disk ? 10px : 34px;
+        y: root.list-y + (i - root.first) * root.row-h;
+        width: root.width - self.x - 10px;
+        height: root.row-h - 4px;
+        background: on ? #1a1433 : (disk ? Theme.void-2 : transparent);
+        border-width: on ? 2px : (disk ? 1px : 0px);
+        border-color: on ? Theme.neon : Theme.line;
+
+        Text {
+            x: 10px;
+            width: parent.width * 0.48;
+            text: (disk ? "" : "└ ") + d.title;
+            font-family: disk ? Theme.display-font : Theme.data-font;
+            font-weight: disk ? 700 : 400;
+            font-size: disk ? 15px : 14px;
+            color: on || disk ? Theme.ink : Theme.ink-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: parent.width * 0.48 + 14px;
+            width: parent.width * 0.52 - 24px;
+            text: d.detail;
+            font-family: Theme.data-font;
+            font-size: 13px;
+            color: Theme.ink-dim;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            clicked => {
+                root.current = i;
+                if (!root.busy) {
+                    root.open-menu(i);
+                }
+            }
+        }
+    }
+
+    Text {
+        x: 16px;
+        y: root.height - 28px - 22px;
+        width: root.width - 32px;
+        text: root.status;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        color: root.status-is-error ? Theme.danger : (root.busy ? Theme.neon : Theme.ok);
+        overflow: elide;
+    }
+
+    Hints {
+        y: root.height - 28px;
+        width: root.width;
+        items: root.mode == "list" ? [
+            { key: "A", action: @tr("check") },
+            { key: "Y", action: @tr("refresh") },
+            { key: "B", action: @tr("back") },
+        ] : [
+            { key: "A", action: @tr("ok") },
+            { key: "B", action: @tr("close") },
+        ];
+    }
+
+    if root.mode != "list": Rectangle {
+        background: #0a0c18d0;
+        TouchArea { }
+    }
+
+    if root.mode == "menu": Rectangle {
+        x: (root.width - 320px) / 2;
+        y: 90px;
+        width: 320px;
+        height: 54px + root.menu-items.length * 34px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 14px;
+            edge: Theme.neon;
+        }
+
+        Brackets {
+            x: -4px;
+            y: -4px;
+            width: parent.width + 8px;
+            height: parent.height + 8px;
+            arm: 14px;
+        }
+
+        Text {
+            x: 18px;
+            y: 14px;
+            width: parent.width - 36px;
+            text: root.current < root.rows.length ? root.rows[root.current].title : "";
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 16px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+
+        for m[i] in root.menu-items: Rectangle {
+            x: 12px;
+            y: 44px + i * 34px;
+            width: parent.width - 24px;
+            height: 30px;
+            background: i == root.menu-current ? #1a1433 : transparent;
+            border-width: i == root.menu-current ? 2px : 0px;
+            border-color: Theme.neon;
+            Text {
+                x: 12px;
+                text: m.label;
+                font-family: Theme.display-font;
+                font-size: 15px;
+                color: i == root.menu-current ? Theme.ink : Theme.ink-dim;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                clicked => {
+                    root.mode = "list";
+                    root.action(m.id, root.current);
+                }
+            }
+        }
+    }
+
+    if root.mode == "report": Rectangle {
+        x: 24px;
+        y: 14px;
+        width: root.width - 48px;
+        height: root.height - 28px - 26px;
+
+        Chamfer {
+            width: parent.width;
+            height: parent.height;
+            cut: 14px;
+            edge: root.report-verdict-kind == "bad" ? Theme.danger : Theme.neon;
+        }
+
+        Text {
+            x: 18px;
+            y: 12px;
+            width: parent.width - 36px;
+            text: root.report-title;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 16px;
+            color: Theme.ink;
+            overflow: elide;
+        }
+
+        Text {
+            x: 18px;
+            y: 38px;
+            width: parent.width - 36px;
+            text: root.report-verdict;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 22px;
+            color: root.report-verdict-kind == "ok" ? Theme.ok : (root.report-verdict-kind == "bad" ? Theme.danger : Theme.ink-dim);
+            wrap: word-wrap;
+        }
+
+        for l[i] in root.report-lines: Rectangle {
+            x: 18px;
+            y: 78px + i * 22px;
+            width: parent.width - 36px;
+            height: 22px;
+            Text {
+                x: 0;
+                width: parent.width * 0.5;
+                text: l.key;
+                font-family: Theme.data-font;
+                font-size: 14px;
+                color: Theme.ink-dim;
+                vertical-alignment: center;
+            }
+            Text {
+                x: parent.width * 0.5;
+                width: parent.width * 0.5;
+                text: l.value;
+                font-family: Theme.data-font;
+                font-size: 14px;
+                color: l.bad ? Theme.danger : Theme.ink;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            x: 18px;
+            y: 78px + root.report-lines.length * 22px + 6px;
+            width: parent.width - 36px;
+            height: parent.height - self.y - 10px;
+            text: root.report-text;
+            font-family: Theme.data-font;
+            font-size: 12px;
+            color: Theme.ink-dim;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+}
