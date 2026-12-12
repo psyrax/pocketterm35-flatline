@@ -8,8 +8,10 @@ import { NetworkScreen, PasswordDialog, DetailsOverlay, WifiRow, DetailLine } fr
 import { SettingsScreen, SettingRow, TouchTest, KeyTest, Dot } from "settings.slint";
 import { FilesScreen, FileRow, FileAction } from "files.slint";
 import { ToolScreen, ToolRow, ReportLine } from "tool.slint";
+import { DogmaScreen, DogmaRow } from "dogma.slint";
 import { AppsScreen, AppEntry, CalcScreen, ClockScreen, CalendarScreen, CalMonth, NotesScreen, MonitorScreen, MonitorData } from "apps.slint";
 export { Theme }
+export { DogmaRow }
 export { WifiRow, DetailLine, SettingRow, Dot, MenuItem, AppEntry, CalMonth, MonitorData }
 
 export struct TileData {
@@ -189,6 +191,25 @@ export component HomeWindow inherits Window {
     callback tool-open-menu(int);
     callback tool-action(string, int);
     callback tool-extra-key(string, int);
+
+    // Dogma (src/dogma.rs): Rust keeps the state, the screen draws it
+    in property <[string]> dogma-tabs;
+    in property <int> dogma-tab;
+    in property <string> dogma-route;
+    in property <string> dogma-live;
+    in property <[DogmaRow]> dogma-rows;
+    in property <int> dogma-current;
+    in property <int> dogma-first;
+    in property <string> dogma-freq;
+    in property <bool> dogma-typing;
+    in property <[DogmaRow]> dogma-dial-lines;
+    in property <string> dogma-dial-hint;
+    in property <bool> dogma-listening;
+    in property <string> dogma-message;
+    in property <bool> dogma-message-error;
+    in property <string> dogma-keys;
+    callback dogma-key(string);
+    callback dogma-token(string);
     public function tool-show-mode(m: string) {
         tool.show-mode(m);
     }
@@ -297,6 +318,8 @@ export component HomeWindow inherits Window {
             files.grab();
         } else if (root.screen == "disks" || root.screen == "updates" || root.screen == "services" || root.screen == "log" || root.screen == "bluetooth") {
             tool.grab();
+        } else if (root.screen == "dogma") {
+            dogma.grab();
         } else {
             keys.focus();
         }
@@ -627,6 +650,87 @@ export component HomeWindow inherits Window {
         if (key == "bt-confirm-forget") { return @tr("Forget {}? It will need pairing again.", arg); }
         if (key == "bt-forgetting") { return @tr("Forgetting {}...", arg); }
         if (key == "bt-forgot") { return @tr("{} forgotten", arg); }
+        if (key == "dogma-audio-on") { return @tr("Listening here: this takes 1 of the deck's 2 listeners while it plays"); }
+        if (key == "dogma-keys-status") { return @tr("Up/Down scroll · L/R tabs · Y reconnect · B back"); }
+        if (key == "Status") { return @tr("Status"); }
+        if (key == "Dial") { return @tr("Dial"); }
+        if (key == "Contacts") { return @tr("Contacts"); }
+        if (key == "Bulletins") { return @tr("Bulletins"); }
+        if (key == "OUT OF NETWORK") { return @tr("OUT OF NETWORK"); }
+        if (key == "CONNECTING") { return @tr("CONNECTING"); }
+        if (key == "LIVE") { return @tr("LIVE"); }
+        if (key == "POLLING") { return @tr("POLLING"); }
+        if (key == "STOPPED") { return @tr("STOPPED"); }
+        if (key == "CUT") { return @tr("CUT"); }
+        if (key == "Phase") { return @tr("Phase"); }
+        if (key == "Plan") { return @tr("Plan"); }
+        if (key == "Frequency") { return @tr("Frequency"); }
+        if (key == "Round") { return @tr("Round"); }
+        if (key == "Radio") { return @tr("Radio"); }
+        if (key == "Scanner") { return @tr("Scanner"); }
+        if (key == "GPS") { return @tr("GPS"); }
+        if (key == "Listeners") { return @tr("Listeners"); }
+        if (key == "Fixed on") { return @tr("Fixed on"); }
+        if (key == "Deck") { return @tr("Deck"); }
+        if (key == "Latest contacts") { return @tr("Latest contacts"); }
+        if (key == "Mode") { return @tr("Mode"); }
+        if (key == "Step") { return @tr("Step"); }
+        if (key == "Squelch") { return @tr("Squelch"); }
+        if (key == "Search") { return @tr("Search"); }
+        if (key == "searching…") { return @tr("searching…"); }
+        if (key == "Deck says") { return @tr("Deck says"); }
+        if (key == "Tuner") { return @tr("Tuner"); }
+        if (key == "closed (the scanner is sweeping)") { return @tr("closed (the scanner is sweeping)"); }
+        if (key == "Here") { return @tr("Here"); }
+        if (key == "listening") { return @tr("listening"); }
+        if (key == "silent") { return @tr("silent"); }
+        if (key == "dogma-out-of-network") { return @tr("No answer from the deck. At home: is Wi-Fi on? Away: is Tailscale up? (sudo tailscale up)"); }
+        if (key == "dogma-stream-busy") { return @tr("Live stream busy (2 in use): reading every 3 s"); }
+        if (key == "dogma-wrong-token") { return @tr("Invalid control token (renewed on the deck?): type it again"); }
+        if (key == "dogma-need-token") { return @tr("The deck asks for its control token: press A on the Dial to connect control"); }
+        if (key == "dogma-bad-frequency") { return @tr("That is not a frequency in MHz"); }
+        if (key == "dogma-token-forgotten") { return @tr("Control token forgotten on this device"); }
+        if (key == "dogma-token-saved") { return @tr("Control token saved (only on this device)"); }
+        if (key == "dogma-audio-off") { return @tr("Stopped listening: the deck's listener is free"); }
+        if (key == "dogma-audio-connecting") { return @tr("Connecting the sound…"); }
+        if (key == "dogma-audio-ended") { return @tr("The deck ended the sound"); }
+        if (key == "dogma-listeners-busy") { return @tr("2/2 listeners already on the deck: try again later"); }
+        if (key == "loading") { return @tr("loading…"); }
+        if (key == "nothing yet") { return @tr("nothing yet"); }
+        if (key == "Dogma control token") { return @tr("Dogma control token"); }
+        if (key == "dogma-typing-hint") { return @tr("A tune here · Y fix the receiver here · B cancel"); }
+        if (key == "dogma-connect-hint") { return @tr("A: connect control (type the deck's control token)"); }
+        if (key == "dogma-open-tuner-hint") { return @tr("A opens the tuner here · digits type a frequency"); }
+        if (key == "dogma-dial-hint") { return @tr("Left/Right one step · Up/Down ten steps · digits type a frequency"); }
+        if (key == "dogma-keys-dial") { return @tr("A listen here · X menu · L/R tabs · B back"); }
+        if (key == "dogma-keys-dial-closed") { return @tr("A open tuner · X menu · L/R tabs · B back"); }
+        if (key == "dogma-keys-list") { return @tr("A details · Y reload · L/R tabs · B back"); }
+        if (key == "Step +") { return @tr("Step +"); }
+        if (key == "Step −") { return @tr("Step −"); }
+        if (key == "Mode: auto") { return @tr("Mode: auto"); }
+        if (key == "Mode: AM") { return @tr("Mode: AM"); }
+        if (key == "Mode: narrow FM") { return @tr("Mode: narrow FM"); }
+        if (key == "Mode: wide FM") { return @tr("Mode: wide FM"); }
+        if (key == "Squelch +") { return @tr("Squelch +"); }
+        if (key == "Squelch −") { return @tr("Squelch −"); }
+        if (key == "Squelch open") { return @tr("Squelch open"); }
+        if (key == "Search up") { return @tr("Search up"); }
+        if (key == "Search down") { return @tr("Search down"); }
+        if (key == "Previous memory") { return @tr("Previous memory"); }
+        if (key == "Next memory") { return @tr("Next memory"); }
+        if (key == "Save this frequency") { return @tr("Save this frequency"); }
+        if (key == "Open the tuner") { return @tr("Open the tuner"); }
+        if (key == "Back to scanning") { return @tr("Back to scanning"); }
+        if (key == "Forget the control token") { return @tr("Forget the control token"); }
+        if (key == "Event") { return @tr("Event"); }
+        if (key == "Origin") { return @tr("Origin"); }
+        if (key == "Note") { return @tr("Note"); }
+        if (key == "Heard on air (quoted)") { return @tr("Heard on air (quoted)"); }
+        if (key == "Class") { return @tr("Class"); }
+        if (key == "Fingerprint") { return @tr("Fingerprint"); }
+        if (key == "Seen") { return @tr("Seen"); }
+        if (key == "Best SNR") { return @tr("Best SNR"); }
+        if (key == "the radio deck, by LAN or Tailscale") { return @tr("the radio deck, by LAN or Tailscale"); }
         if (key == "Accent color") { return @tr("Accent color"); }
         if (key == "Pink") { return @tr("Pink"); }
         if (key == "Cyan") { return @tr("Cyan"); }
@@ -1016,6 +1120,31 @@ export component HomeWindow inherits Window {
         }
     }
 
+    dogma := DogmaScreen {
+        y: 28px;
+        width: root.width;
+        height: root.height - 28px;
+        visible: root.screen == "dogma";
+        tabs: root.dogma-tabs;
+        tab: root.dogma-tab;
+        route: root.dogma-route;
+        live: root.dogma-live;
+        rows: root.dogma-rows;
+        current: root.dogma-current;
+        first: root.dogma-first;
+        freq: root.dogma-freq;
+        typing: root.dogma-typing;
+        dial-lines: root.dogma-dial-lines;
+        dial-hint: root.dogma-dial-hint;
+        listening: root.dogma-listening;
+        message: root.dogma-message;
+        message-error: root.dogma-message-error;
+        keys-hint: root.dogma-keys;
+        key(k) => {
+            root.dogma-key(k);
+        }
+    }
+
     files := FilesScreen {
         y: 28px;
         width: root.width;
@@ -1202,6 +1331,8 @@ export component HomeWindow inherits Window {
             root.open-overlay("");
             if (root.password-purpose == "account") {
                 root.account-password(pw);
+            } else if (root.password-purpose == "dogma") {
+                root.dogma-token(pw);
             } else {
                 root.net-submit(ssid, pw, root.password-hidden);
             }

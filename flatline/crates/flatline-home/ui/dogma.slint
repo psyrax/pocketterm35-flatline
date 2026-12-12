@@ -1,0 +1,264 @@
+// Dogma: client of the radio-scanner deck (src/dogma.rs; spec vault Flatline/SPEC-dogma.md).
+// The screen only draws: every key goes to Rust, which keeps the state.
+
+import { Theme, Chamfer, Brackets } from "theme.slint";
+
+export struct DogmaRow {
+    label: string,
+    value: string,
+    // "kv" (label left, value right), "two" (value small on top, label below), "head" (section)
+    kind: string,
+    // "" (dim), "ok", "bad", "warn" (accent)
+    tone: string,
+}
+
+export component DogmaScreen inherits Rectangle {
+    in property <[string]> tabs;
+    in property <int> tab;
+    in property <string> route;      // LAN · TAILNET · OUT OF NETWORK · CONNECTING
+    in property <string> live;       // LIVE · POLLING · STOPPED · ""
+    in property <[DogmaRow]> rows;
+    in property <int> current;
+    in property <int> first;
+    in property <string> freq;       // big text on the Dial tab
+    in property <bool> typing;       // the frequency is being typed
+    in property <[DogmaRow]> dial-lines;
+    in property <string> dial-hint;
+    in property <bool> listening;
+    in property <string> message;
+    in property <bool> message-error;
+    in property <string> keys-hint;
+    callback key(string);
+    background: Theme.void;
+
+    public function grab() {
+        scope.focus();
+    }
+
+    scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) { root.key("up"); return accept; }
+            if (event.text == Key.DownArrow) { root.key("down"); return accept; }
+            if (event.text == Key.LeftArrow) { root.key("left"); return accept; }
+            if (event.text == Key.RightArrow) { root.key("right"); return accept; }
+            if (event.text == Key.Return || event.text == " " || event.text == "a" || event.text == "A") { root.key("a"); return accept; }
+            if (event.text == Key.Backspace) { root.key("backspace"); return accept; }
+            if (event.text == Key.Escape || event.text == "b" || event.text == "B") { root.key("b"); return accept; }
+            if (event.text == "x" || event.text == "X") { root.key("x"); return accept; }
+            if (event.text == "y" || event.text == "Y") { root.key("y"); return accept; }
+            if (event.text == "l" || event.text == "L") { root.key("l"); return accept; }
+            if (event.text == "r" || event.text == "R") { root.key("r"); return accept; }
+            if (event.text == "." || event.text == "0" || event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4"
+                || event.text == "5" || event.text == "6" || event.text == "7" || event.text == "8" || event.text == "9") {
+                root.key(event.text);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // Tabs and the connection
+    Rectangle {
+        y: 0;
+        height: 36px;
+        HorizontalLayout {
+            x: 12px;
+            spacing: 18px;
+            for t[i] in root.tabs: Rectangle {
+                width: label.preferred-width;
+                label := Text {
+                    text: t;
+                    font-family: Theme.display-medium-font;
+                    font-size: 16px;
+                    color: i == root.tab ? Theme.neon : Theme.ink-dim;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    y: parent.height - 3px;
+                    height: 2px;
+                    background: i == root.tab ? Theme.neon : transparent;
+                }
+            }
+        }
+        Text {
+            x: parent.width - self.width - 12px;
+            text: root.live == "" ? root.route : root.route + " · " + root.live;
+            font-family: Theme.data-font;
+            font-size: 14px;
+            vertical-alignment: center;
+            color: root.route == "LAN" || root.route == "TAILNET" ? (root.live == "LIVE" ? Theme.ok : Theme.neon) : Theme.ink-faint;
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line;
+        }
+    }
+
+    // Lists (Status, Contacts, Bulletins)
+    list := Rectangle {
+        y: 40px;
+        height: root.height - 40px - 58px;
+        visible: root.tab != 1;
+        clip: true;
+        VerticalLayout {
+            alignment: start;
+            for r[i] in root.rows: Rectangle {
+                visible: i >= root.first;
+                height: i < root.first ? 0px : (r.kind == "two" ? 46px : 30px);
+                background: i == root.current && r.kind != "head" ? Theme.focus : transparent;
+                Rectangle {
+                    width: 3px;
+                    x: 0;
+                    background: i == root.current && r.kind != "head" ? Theme.neon : transparent;
+                }
+                if r.kind == "head": Text {
+                    x: 14px;
+                    text: r.label;
+                    font-family: Theme.display-medium-font;
+                    font-size: 13px;
+                    color: Theme.ink-faint;
+                    vertical-alignment: bottom;
+                }
+                if r.kind == "kv": HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    Text {
+                        width: 170px;
+                        text: r.label;
+                        font-family: Theme.display-font;
+                        font-size: 15px;
+                        color: Theme.ink-dim;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: r.value;
+                        font-family: Theme.data-font;
+                        font-size: 15px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        color: r.tone == "ok" ? Theme.ok : r.tone == "bad" ? Theme.danger : r.tone == "warn" ? Theme.neon : Theme.ink;
+                    }
+                }
+                if r.kind == "two": VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 4px;
+                    Text {
+                        text: r.label;
+                        font-family: Theme.display-font;
+                        font-size: 16px;
+                        overflow: elide;
+                        color: Theme.ink;
+                    }
+                    Text {
+                        text: r.value;
+                        font-family: Theme.data-font;
+                        font-size: 13px;
+                        overflow: elide;
+                        color: r.tone == "warn" ? Theme.neon : Theme.ink-dim;
+                    }
+                }
+            }
+        }
+    }
+
+    // Dial
+    Rectangle {
+        y: 40px;
+        height: root.height - 40px - 58px;
+        visible: root.tab == 1;
+        Chamfer {
+            x: 40px;
+            y: 18px;
+            width: parent.width - 80px;
+            height: 120px;
+            panel-fill: root.typing ? Theme.focus : Theme.void-2;
+        }
+        Brackets {
+            x: 40px;
+            y: 18px;
+            width: parent.width - 80px;
+            height: 120px;
+            visible: root.listening;
+        }
+        Text {
+            y: 30px;
+            width: parent.width;
+            height: 96px;
+            text: root.freq;
+            font-family: Theme.display-font;
+            font-size: 52px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: root.typing ? Theme.neon : Theme.ink;
+        }
+        VerticalLayout {
+            x: 60px;
+            y: 152px;
+            width: parent.width - 120px;
+            spacing: 2px;
+            for r in root.dial-lines: HorizontalLayout {
+                height: 26px;
+                Text {
+                    width: 150px;
+                    text: r.label;
+                    font-family: Theme.display-font;
+                    font-size: 15px;
+                    color: Theme.ink-dim;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: r.value;
+                    font-family: Theme.data-font;
+                    font-size: 15px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    color: r.tone == "ok" ? Theme.ok : r.tone == "bad" ? Theme.danger : r.tone == "warn" ? Theme.neon : Theme.ink;
+                }
+            }
+        }
+        Text {
+            x: 40px;
+            y: parent.height - 30px;
+            width: parent.width - 80px;
+            text: root.dial-hint;
+            font-family: Theme.data-font;
+            font-size: 13px;
+            horizontal-alignment: center;
+            overflow: elide;
+            color: Theme.ink-dim;
+        }
+    }
+
+    // Message and keys
+    Text {
+        x: 14px;
+        y: root.height - 54px;
+        width: root.width - 28px;
+        height: 22px;
+        text: root.message;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        overflow: elide;
+        vertical-alignment: center;
+        color: root.message-error ? Theme.danger : Theme.ink-dim;
+    }
+    Rectangle {
+        y: root.height - 28px;
+        height: 1px;
+        background: Theme.line;
+    }
+    Text {
+        x: 14px;
+        y: root.height - 26px;
+        height: 26px;
+        width: root.width - 28px;
+        text: root.keys-hint;
+        font-family: Theme.data-font;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+        color: Theme.ink-faint;
+    }
+}

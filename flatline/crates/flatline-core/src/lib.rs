@@ -4,6 +4,7 @@
 
 pub mod apps;
 pub mod bt;
+pub mod dogma;
 pub mod calc;
 pub mod disks;
 pub mod files;

@@ -1362,3 +1362,246 @@ msgstr "Ámbar"
 
 msgid "Lime"
 msgstr "Lima"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Dial"
+msgstr "Dial"
+
+msgid "Contacts"
+msgstr "Contactos"
+
+msgid "Bulletins"
+msgstr "Boletines"
+
+msgid "OUT OF NETWORK"
+msgstr "FUERA DE RED"
+
+msgid "CONNECTING"
+msgstr "CONECTANDO"
+
+msgid "LIVE"
+msgstr "EN VIVO"
+
+msgid "POLLING"
+msgstr "CONSULTANDO"
+
+msgid "STOPPED"
+msgstr "DETENIDO"
+
+msgid "CUT"
+msgstr "SE CORTÓ"
+
+msgid "Phase"
+msgstr "Fase"
+
+msgid "Plan"
+msgstr "Plan"
+
+msgid "Frequency"
+msgstr "Frecuencia"
+
+msgid "Round"
+msgstr "Vuelta"
+
+msgid "Radio"
+msgstr "Radio"
+
+msgid "Scanner"
+msgstr "Escáner"
+
+msgid "GPS"
+msgstr "GPS"
+
+msgid "Listeners"
+msgstr "Oyentes"
+
+msgid "Fixed on"
+msgstr "Fijo en"
+
+msgid "Deck"
+msgstr "Deck"
+
+msgid "Latest contacts"
+msgstr "Últimos contactos"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "Step"
+msgstr "Paso"
+
+msgid "Squelch"
+msgstr "Silenciador"
+
+msgid "Search"
+msgstr "Búsqueda"
+
+msgid "searching…"
+msgstr "buscando…"
+
+msgid "Deck says"
+msgstr "El deck dice"
+
+msgid "Tuner"
+msgstr "Sintonizador"
+
+msgid "closed (the scanner is sweeping)"
+msgstr "cerrado (el escáner está barriendo)"
+
+msgid "Here"
+msgstr "Aquí"
+
+msgid "listening"
+msgstr "oyendo"
+
+msgid "silent"
+msgstr "en silencio"
+
+msgid "No answer from the deck. At home: is Wi-Fi on? Away: is Tailscale up? (sudo tailscale up)"
+msgstr "El deck no contesta. En casa: ¿hay Wi-Fi? Fuera: ¿Tailscale está conectado? (sudo tailscale up)"
+
+msgid "Live stream busy (2 in use): reading every 3 s"
+msgstr "Flujo en vivo ocupado (2 en uso): consultando cada 3 s"
+
+msgid "Invalid control token (renewed on the deck?): type it again"
+msgstr "Ficha de control inválida (¿se renovó en el deck?): vuelve a teclearla"
+
+msgid "The deck asks for its control token: press A on the Dial to connect control"
+msgstr "El deck pide su ficha de control: A en el Dial para conectar el control"
+
+msgid "That is not a frequency in MHz"
+msgstr "Esa no es una frecuencia en MHz"
+
+msgid "Control token forgotten on this device"
+msgstr "Ficha de control olvidada en este aparato"
+
+msgid "Control token saved (only on this device)"
+msgstr "Ficha de control guardada (solo en este aparato)"
+
+msgid "Stopped listening: the deck's listener is free"
+msgstr "Dejaste de oír: el oyente del deck quedó libre"
+
+msgid "Connecting the sound…"
+msgstr "Conectando el sonido…"
+
+msgid "The deck ended the sound"
+msgstr "El deck terminó el sonido"
+
+msgid "2/2 listeners already on the deck: try again later"
+msgstr "Ya hay 2/2 oyentes en el deck: intenta más tarde"
+
+msgid "loading…"
+msgstr "cargando…"
+
+msgid "nothing yet"
+msgstr "nada todavía"
+
+msgid "Dogma control token"
+msgstr "Ficha de control de Dogma"
+
+msgid "A tune here · Y fix the receiver here · B cancel"
+msgstr "A sintonizar aquí · Y fijar el receptor aquí · B cancelar"
+
+msgid "A: connect control (type the deck's control token)"
+msgstr "A: conectar el control (teclea la ficha de control del deck)"
+
+msgid "A opens the tuner here · digits type a frequency"
+msgstr "A abre el sintonizador · los dígitos teclean una frecuencia"
+
+msgid "Left/Right one step · Up/Down ten steps · digits type a frequency"
+msgstr "Izq./Der. un paso · Arriba/Abajo diez pasos · los dígitos teclean una frecuencia"
+
+msgid "Up/Down scroll · L/R tabs · Y reconnect · B back"
+msgstr "Arriba/Abajo desplazar · L/R pestañas · Y reconectar · B volver"
+
+msgid "A listen here · X menu · L/R tabs · B back"
+msgstr "A oír aquí · X menú · L/R pestañas · B volver"
+
+msgid "A open tuner · X menu · L/R tabs · B back"
+msgstr "A abrir sintonizador · X menú · L/R pestañas · B volver"
+
+msgid "A details · Y reload · L/R tabs · B back"
+msgstr "A detalle · Y recargar · L/R pestañas · B volver"
+
+msgid "Step +"
+msgstr "Paso +"
+
+msgid "Step −"
+msgstr "Paso −"
+
+msgid "Mode: auto"
+msgstr "Modo: auto"
+
+msgid "Mode: AM"
+msgstr "Modo: AM"
+
+msgid "Mode: narrow FM"
+msgstr "Modo: FM angosta"
+
+msgid "Mode: wide FM"
+msgstr "Modo: FM ancha"
+
+msgid "Squelch +"
+msgstr "Silenciador +"
+
+msgid "Squelch −"
+msgstr "Silenciador −"
+
+msgid "Squelch open"
+msgstr "Silenciador abierto"
+
+msgid "Search up"
+msgstr "Buscar ▲"
+
+msgid "Search down"
+msgstr "Buscar ▼"
+
+msgid "Previous memory"
+msgstr "Memoria anterior"
+
+msgid "Next memory"
+msgstr "Memoria siguiente"
+
+msgid "Save this frequency"
+msgstr "Guardar esta frecuencia"
+
+msgid "Open the tuner"
+msgstr "Abrir el sintonizador"
+
+msgid "Back to scanning"
+msgstr "Volver a barrer"
+
+msgid "Forget the control token"
+msgstr "Olvidar la ficha de control"
+
+msgid "Event"
+msgstr "Evento"
+
+msgid "Origin"
+msgstr "Origen"
+
+msgid "Note"
+msgstr "Nota"
+
+msgid "Heard on air (quoted)"
+msgstr "Oído al aire (cita)"
+
+msgid "Class"
+msgstr "Clase"
+
+msgid "Fingerprint"
+msgstr "Huella"
+
+msgid "Seen"
+msgstr "Visto"
+
+msgid "Best SNR"
+msgstr "Mejor SNR"
+
+msgid "the radio deck, by LAN or Tailscale"
+msgstr "el deck de radio, por LAN o Tailscale"
+
+msgid "Listening here: this takes 1 of the deck's 2 listeners while it plays"
+msgstr "Oyendo aquí: ocupa 1 de los 2 oyentes del deck mientras suena"

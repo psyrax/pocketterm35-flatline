@@ -17,6 +17,7 @@ slint::include_modules!();
 mod accent;
 mod apps;
 mod disks;
+mod dogma;
 mod files;
 mod gamepad;
 mod network;
@@ -33,7 +34,7 @@ const TILES: [&str; 6] = ["apps", "network", "display", "desktop", "files", "sys
 const COLUMNS: usize = 3;
 
 const USAGE: &str = "\
-flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--version]
+flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--dogma-dump [LINES]] [--version]
 
   --mock       use fixed data instead of reading the system
   --self-test  open the screen, run the event loop for a moment, then exit 0
@@ -41,6 +42,7 @@ flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-du
   --net-dump   print what the Network screen would show (read-only) and exit;
                put --mock first to use the fixed data
   --bt-dump    print the Bluetooth adapter and devices; with SECS, search that long first
+  --dogma-dump read the Dogma deck (route, contract, status; LINES of the live stream), read-only
                (as the Bluetooth app does: pairable only while searching)
   --version    print the version and the display backends built in
 
@@ -646,7 +648,7 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         // Apps: launcher and each internal app
         (300, Box::new(move |w, snap| {
             press(w, "1");
-            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 13, "key 1 -> Apps launcher with 13 apps".into())?;
+            ok(w.get_screen() == "apps" && w.get_apps().row_count() == 14, "key 1 -> Apps launcher with 14 apps".into())?;
             shot(w, snap, "apps")?;
             press(w, Key::RightArrow);
             press(w, "a");
@@ -854,12 +856,13 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
         (600, Box::new(move |w, snap| {
             ok(w.get_tool_rows().row_count() == 1 && w.get_tool_subtitle().contains("Only smartmontools"), format!("only this program: smartd's unit (subtitle {:?})", w.get_tool_subtitle()))?;
             let _ = snap;
-            // Bluetooth (src/bluetooth.rs) against bt::Mock: the last tile, on a fourth row
+            // Bluetooth (src/bluetooth.rs) against bt::Mock: on the fourth row, before Dogma
             press(w, "b");
             press(w, Key::DownArrow);
+            press(w, Key::LeftArrow);
             shot(w, snap, "apps-scrolled")?;
             press(w, "a");
-            ok(w.get_screen() == "bluetooth", "B, Down (the grid scrolls), A -> Bluetooth".into())
+            ok(w.get_screen() == "bluetooth", format!("B, Down (the grid scrolls), Left, A -> Bluetooth (got {:?})", w.get_screen()))
         })),
         (600, Box::new(move |w, snap| {
             let first = w.get_tool_rows().row_data(0).map(|r| (r.title.to_string(), r.tone.to_string())).unwrap_or_default();
@@ -963,6 +966,81 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             let _ = snap;
             press(w, "b");
             ok(w.get_screen() == "home", "B back to Home".into())?;
+            // Dogma (src/dogma.rs) against dogma::Mock
+            w.invoke_open_screen("dogma".into());
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            let rows: Vec<String> = (0..w.get_dogma_rows().row_count()).filter_map(|i| w.get_dogma_rows().row_data(i)).map(|r| format!("{}={}", r.label, r.value)).collect();
+            ok(w.get_dogma_route() == "LAN" && w.get_dogma_live() == "LIVE", format!("route and live stream ({} · {})", w.get_dogma_route(), w.get_dogma_live()))?;
+            ok(rows.iter().any(|r| r == "GPS=no fix · 7 in view") && rows.iter().any(|r| r == "Listeners=0/2"), format!("status rows: GPS without fix, listeners ({rows:?})"))?;
+            shot(w, snap, "dogma")?;
+            press(w, "r");
+            ok(w.get_dogma_tab() == 1 && w.get_dogma_freq() == "96.900", format!("R -> Dial, tuner closed, scanner frequency ({:?})", w.get_dogma_freq()))?;
+            press(w, "a");
+            ok(w.get_overlay() == "password" && w.get_password_purpose() == "dogma", "A without a token asks for the control token".into())?;
+            w.invoke_open_overlay("".into());
+            w.invoke_dogma_token("bad token with spaces".into());
+            ok(w.get_dogma_message_error(), "a malformed token is refused".into())?;
+            w.invoke_dogma_token(flatline_core::dogma::MOCK_TOKEN.into());
+            ok(flatline_core::dogma::load_token().as_deref() == Some(flatline_core::dogma::MOCK_TOKEN), "the token is saved (0600, temp config)".into())?;
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _| {
+            ok(w.get_dogma_dial_lines().row_data(0).is_some_and(|r| r.label == "Mode"), "A opened the tuner on the deck".into())?;
+            for _ in 0..3 {
+                press(w, Key::RightArrow);
+            }
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(w.get_dogma_freq() == "97.200", format!("three steps right, batched into one order -> 97.200 ({:?})", w.get_dogma_freq()))?;
+            press(w, "a");
+            ok(w.get_dogma_listening(), "A listens here".into())?;
+            shot(w, snap, "dogma-dial")?;
+            press(w, "a");
+            ok(!w.get_dogma_listening(), "A again stops listening (the listener is freed)".into())?;
+            for k in ["1", "4", "6", ".", "5", "2"] {
+                press(w, k);
+            }
+            ok(w.get_dogma_typing() && w.get_dogma_freq() == "146.52_", format!("digits type a frequency ({:?})", w.get_dogma_freq()))?;
+            shot(w, snap, "dogma-typing")?;
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _| {
+            ok(!w.get_dogma_typing() && w.get_dogma_freq() == "146.520", format!("A tunes there ({:?})", w.get_dogma_freq()))?;
+            press(w, "x");
+            ok(w.get_overlay() == "choice" && w.get_choice_items().row_count() == 17, format!("X opens the dial menu ({} items)", w.get_choice_items().row_count()))?;
+            press(w, Key::Escape);
+            w.invoke_open_overlay("".into());
+            press(w, "r");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _| {
+            ok(w.get_dogma_tab() == 2 && w.get_dogma_rows().row_count() == 2, "R -> Contacts (the stream is let go)".into())?;
+            press(w, "a");
+            Ok(())
+        })),
+        (600, Box::new(move |w, _| {
+            ok(w.get_overlay() == "details" && w.get_details_heading() == "96.900 MHz", format!("A opens a contact ({:?})", w.get_details_heading()))?;
+            w.invoke_open_overlay("".into());
+            press(w, "r");
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(w.get_dogma_tab() == 3 && w.get_dogma_rows().row_count() == 1, "R -> Bulletins".into())?;
+            press(w, "a");
+            let lines = (0..w.get_details_lines().row_count()).filter_map(|i| w.get_details_lines().row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>();
+            ok(lines.iter().any(|l| l.starts_with("Heard on air (quoted)=« ")), format!("the transcript is quoted as data ({lines:?})"))?;
+            shot(w, snap, "dogma-bulletin")?;
+            w.invoke_open_overlay("".into());
+            press(w, "b");
+            ok(w.get_screen() == "apps", "B leaves Dogma".into())?;
+            flatline_core::dogma::forget_token();
+            press(w, Key::Escape);
+            w.invoke_open_screen("home".into());
             // volume overlay (pocketterm-keys writes the level; here it is set directly)
             w.set_volume_level(35);
             shot(w, snap, "volume")?;
@@ -1114,6 +1192,7 @@ fn run(mock: bool, self_test: bool, snapshot: Option<String>) -> Result<i32, sli
     services::wire(&window, backend.clone(), mock);
     log::wire(&window, mock);
     bluetooth::wire(&window, mock);
+    dogma::wire(&window, mock);
     let _idle_timer = idle(&window);
     let _volume_timer = volume_overlay(&window);
     let _brightness_timer = brightness_overlay(&window);
@@ -1228,6 +1307,23 @@ fn main() -> ExitCode {
                 }
                 println!("ssh: {}", b.ssh_state());
                 return ExitCode::SUCCESS;
+            }
+            "--dogma-dump" => {
+                let lines: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(2);
+                let deck: Box<dyn flatline_core::dogma::Deck> =
+                    if mock { Box::new(flatline_core::dogma::Mock::default()) } else { Box::new(flatline_core::dogma::Http::new(flatline_core::dogma::load_targets())) };
+                let token = if mock { Some(flatline_core::dogma::MOCK_TOKEN.to_owned()) } else { flatline_core::dogma::load_token() };
+                eprintln!("flatline-home: dogma: control token {}", if token.is_some() { "saved" } else { "not saved" });
+                return match flatline_core::dogma::dump(deck.as_ref(), token.as_deref(), lines) {
+                    Ok(text) => {
+                        print!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("flatline-home: dogma: {e}");
+                        ExitCode::from(1)
+                    }
+                };
             }
             "--bt-dump" => {
                 let secs: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(0);

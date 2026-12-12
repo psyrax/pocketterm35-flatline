@@ -704,24 +704,25 @@ export component DetailsOverlay inherits Rectangle {
             background: Theme.line;
         }
 
-        for line in root.lines: Rectangle {
-            height: 24px;
+        // a long value (a bulletin heard on air) wraps instead of being cut
+        for line in root.lines: HorizontalLayout {
+            spacing: 16px;
             Text {
-                x: 0;
                 width: 170px;
                 text: line.label;
                 font-size: 15px;
                 color: Theme.ink-dim;
+                vertical-alignment: top;
             }
 
             Text {
-                x: 186px;
-                width: parent.width - 186px;
+                horizontal-stretch: 1;
                 text: line.value;
                 font-family: Theme.data-font;
                 font-size: 15px;
                 color: Theme.ink;
-                overflow: elide;
+                wrap: word-wrap;
+                vertical-alignment: top;
             }
         }
 
