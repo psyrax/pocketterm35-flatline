@@ -20,6 +20,7 @@ slint = { version = "=1.19.1", default-features = false, features = [
     "renderer-software",
 ] }
 serde_json = "1.0.157"
+libc = "0.2.191"
 
 # Direct-to-display backend for the device: KMS/DRM + libinput + libseat.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1513,8 +1513,8 @@ msgstr "A abre el sintonizador · los dígitos teclean una frecuencia"
 msgid "Left/Right one step · Up/Down ten steps · digits type a frequency"
 msgstr "Izq./Der. un paso · Arriba/Abajo diez pasos · los dígitos teclean una frecuencia"
 
-msgid "Up/Down scroll · L/R tabs · Y reconnect · B back"
-msgstr "Arriba/Abajo desplazar · L/R pestañas · Y reconectar · B volver"
+msgid "Up/Down scroll · L/R tabs · X source · Y reconnect · B back"
+msgstr "Arriba/Abajo desplazar · L/R pestañas · X fuente · Y reconectar · B volver"
 
 msgid "A listen here · X menu · L/R tabs · B back"
 msgstr "A oír aquí · X menú · L/R pestañas · B volver"
@@ -1600,8 +1600,11 @@ msgstr "Visto"
 msgid "Best SNR"
 msgstr "Mejor SNR"
 
-msgid "the radio deck, by LAN or Tailscale"
-msgstr "el deck de radio, por LAN o Tailscale"
+msgid "Mini-Dogma"
+msgstr "Mini-Dogma"
+
+msgid "radio scanner: own SDR, or a Dogma by LAN or Tailscale"
+msgstr "escáner de radio: SDR propio, o un Dogma por LAN o Tailscale"
 
 msgid "Listening here: this takes 1 of the deck's 2 listeners while it plays"
 msgstr "Oyendo aquí: ocupa 1 de los 2 oyentes del deck mientras suena"
@@ -1635,3 +1638,33 @@ msgstr "Escanea para conectarte"
 
 msgid "internet from"
 msgstr "internet desde"
+
+msgid "OWN RADIO"
+msgstr "RADIO PROPIA"
+
+msgid "NO RADIO"
+msgstr "SIN RADIO"
+
+msgid "NO PROGRAM"
+msgstr "SIN PROGRAMA"
+
+msgid "STARTING THE RADIO"
+msgstr "ARRANCANDO LA RADIO"
+
+msgid "No radio: plug an RTL2832U SDR into a USB port, or press X and pick Dogma on the network"
+msgstr "Sin radio: conecta un SDR RTL2832U a un USB, o presiona X y elige Dogma en la red"
+
+msgid "The own radio is not installed: install the flatline-dogma-radio package, or press X and pick Dogma on the network"
+msgstr "La radio propia no está instalada: instala el paquete flatline-dogma-radio, o presiona X y elige Dogma en la red"
+
+msgid "Listen from"
+msgstr "Escuchar desde"
+
+msgid "Own radio: an SDR on this device's USB, started only while Mini-Dogma is open. Automatic uses it when one is plugged in."
+msgstr "Radio propia: un SDR en el USB de este aparato, encendido solo mientras Mini-Dogma está abierta. Automático la usa cuando hay uno conectado."
+
+msgid "Own radio"
+msgstr "Radio propia"
+
+msgid "Dogma on the network"
+msgstr "Dogma en la red"

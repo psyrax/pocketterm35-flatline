@@ -21,6 +21,8 @@ pub const AUDIO_RATE: u32 = 24_000;
 pub enum RouteKind {
     Lan,
     Tailnet,
+    /// This device's own radio: dogma + dogma-web on loopback (SPEC-mini-dogma).
+    Local,
 }
 
 impl RouteKind {
@@ -28,6 +30,7 @@ impl RouteKind {
         match self {
             RouteKind::Lan => "LAN",
             RouteKind::Tailnet => "TAILNET",
+            RouteKind::Local => "OWN RADIO",
         }
     }
 }
@@ -105,6 +108,186 @@ pub fn forget_token() {
     let _ = std::fs::remove_file(token_path());
 }
 
+// ---- Mini-Dogma: the optional own radio (vault Flatline/SPEC-mini-dogma.md) ----
+
+/// Where the local dogma-web answers. Loopback only: it asks no read token there.
+pub const LOCAL_BASE: &str = "http://127.0.0.1:8737";
+pub const LOCAL_LISTEN: &str = "127.0.0.1:8737";
+/// The optional package with central-dogma's programs and tables.
+pub const RADIO_BIN_DIR: &str = "/usr/lib/flatline-dogma-radio";
+pub const RADIO_SHARE_DIR: &str = "/usr/share/flatline-dogma-radio";
+/// Synthetic signals for testing the local path without an SDR (MHZ:DB[:DESV], `:rds` adds RDS).
+pub const SYNTHETIC_SIGNALS: [&str; 3] = ["98.5:-10:rds", "146.52:-20", "462.5625:-25"];
+
+/// Which Dogma the app talks to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The own radio if an SDR is plugged in and the package is installed, else the network.
+    Auto,
+    Local,
+    Network,
+}
+
+impl Source {
+    pub const ALL: [Source; 3] = [Source::Auto, Source::Local, Source::Network];
+    pub fn id(self) -> &'static str {
+        match self {
+            Source::Auto => "auto",
+            Source::Local => "local",
+            Source::Network => "network",
+        }
+    }
+    pub fn from_id(id: &str) -> Option<Source> {
+        Source::ALL.into_iter().find(|s| s.id() == id.trim())
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Auto => "Automatic",
+            Source::Local => "Own radio",
+            Source::Network => "Dogma on the network",
+        }
+    }
+}
+
+pub fn load_source() -> Source {
+    std::fs::read_to_string(config_dir().join("dogma-source")).ok().and_then(|s| Source::from_id(&s)).unwrap_or(Source::Auto)
+}
+
+pub fn save_source(source: Source) -> Result<(), String> {
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("dogma-source"), format!("{}\n", source.id())).map_err(|e| e.to_string())
+}
+
+/// What opening the app should do, from the chosen source and what the device has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    Local,
+    Network,
+    /// The own radio was asked for but no SDR is plugged in.
+    NoRadio,
+    /// The own radio was asked for but flatline-dogma-radio is not installed.
+    NoProgram,
+}
+
+pub fn plan(source: Source, sdr: bool, installed: bool) -> Plan {
+    match source {
+        Source::Network => Plan::Network,
+        Source::Auto if sdr && installed => Plan::Local,
+        Source::Auto => Plan::Network,
+        Source::Local if !installed => Plan::NoProgram,
+        Source::Local if !sdr => Plan::NoRadio,
+        Source::Local => Plan::Local,
+    }
+}
+
+/// RTL2832U receivers (the NESDR and friends): Realtek 0bda:2838 and 0bda:2832.
+const RTL_SDR_IDS: [(&str, &str); 2] = [("0bda", "2838"), ("0bda", "2832")];
+
+/// Is an RTL-SDR plugged in? `usb_root` is /sys/bus/usb/devices (a fake tree in tests).
+pub fn sdr_present(usb_root: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(usb_root) else { return false };
+    entries.flatten().any(|e| {
+        let read = |f: &str| std::fs::read_to_string(e.path().join(f)).map(|s| s.trim().to_lowercase()).unwrap_or_default();
+        let (vid, pid) = (read("idVendor"), read("idProduct"));
+        RTL_SDR_IDS.iter().any(|(v, p)| vid == *v && pid == *p)
+    })
+}
+
+/// Does the local dogma-web answer its API index? (2 s at most.)
+pub fn local_api_answers() -> bool {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(2))).build().into();
+    agent.get(format!("{LOCAL_BASE}/api/v1/")).call().map(|r| r.status().as_u16() == 200).unwrap_or(false)
+}
+
+pub fn radio_installed(bin_dir: &std::path::Path) -> bool {
+    bin_dir.join("dogma").is_file() && bin_dir.join("dogma-web").is_file()
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Where the own radio keeps its database and recordings.
+pub fn radio_data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home_dir().join(".local/share")).join("flatline/dogma-radio")
+}
+
+/// Where the own radio keeps its control token, socket and logs.
+pub fn radio_state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home_dir().join(".local/state")).join("flatline/dogma-radio")
+}
+
+/// The local radio's control token: born on this device (dogma-web makes it), never shown.
+pub fn local_token_path() -> PathBuf {
+    radio_state_dir().join("ficha-control")
+}
+
+pub fn load_local_token() -> Option<String> {
+    std::fs::read_to_string(local_token_path()).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// A program to start, kept as data so the exact flags are tested without running anything.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// The three own-radio commands: make the control token (once), the scanner, the API.
+/// Every path is explicit (central-dogma's defaults point at the home deck's layout), and both
+/// programs share one private control socket.
+pub struct RadioLaunch {
+    pub make_token: Launch,
+    pub scanner: Launch,
+    pub web: Launch,
+}
+
+pub fn radio_launch(bin: &std::path::Path, share: &std::path::Path, data: &std::path::Path, state: &std::path::Path, synthetic: bool) -> RadioLaunch {
+    let p = |path: PathBuf| path.to_string_lossy().into_owned();
+    let env = vec![
+        ("DOGMA_SOCKET".to_owned(), p(state.join("dogma.sock"))),
+        ("DOGMA_ESCUCHAS".to_owned(), p(data.join("escuchas"))),
+        ("DOGMA_DECK".to_owned(), p(data.join("deck"))),
+    ];
+    let token = p(state.join("ficha-control"));
+    let mut scanner_args: Vec<String> = vec!["-n".into(), "10".into(), p(bin.join("dogma"))];
+    for (flag, value) in [
+        ("--bandas", share.join("bandas.toml")),
+        ("--atribuciones", share.join("atribuciones.toml")),
+        ("--catalogo", share.join("catalogo.toml")),
+        ("--base", data.join("dogma.db")),
+        ("--memorias", data.join("memorias.toml")),
+        ("--ajustes", data.join("ajustes.toml")),
+    ] {
+        scanner_args.extend([flag.to_owned(), p(value)]);
+    }
+    scanner_args.extend(["--vueltas", "0", "--sin-pantalla", "--sin-turnos", "--sin-sondas"].map(String::from));
+    if synthetic {
+        scanner_args.push("--sintetico".into());
+        scanner_args.extend(SYNTHETIC_SIGNALS.map(String::from));
+    }
+    let mut web_args: Vec<String> = vec![];
+    for (flag, value) in [
+        ("--base", data.join("dogma.db")),
+        ("--bandas", share.join("bandas.toml")),
+        ("--catalogo", share.join("catalogo.toml")),
+        ("--capturas", data.join("capturas")),
+        ("--escuchas", data.join("escuchas")),
+        ("--deck", data.join("deck")),
+        ("--ficha-control-archivo", state.join("ficha-control")),
+    ] {
+        web_args.extend([flag.to_owned(), p(value)]);
+    }
+    web_args.extend(["--escucha", LOCAL_LISTEN, "--sin-exploracion"].map(String::from));
+    RadioLaunch {
+        make_token: Launch { program: bin.join("dogma-web"), args: vec!["--renovar-ficha-control".into(), "--ficha-control-archivo".into(), token], env: env.clone() },
+        scanner: Launch { program: PathBuf::from("/usr/bin/nice"), args: scanner_args, env: env.clone() },
+        web: Launch { program: bin.join("dogma-web"), args: web_args, env },
+    }
+}
+
 /// Pick the route like the deck's iOS app: probe both at once, the LAN wins if it answers at all
 /// (a 401 counts as reachable), else the tailnet, else none. `probe` returns the HTTP status.
 pub fn elect<P>(targets: &Targets, probe: P) -> Option<Route>
@@ -130,6 +313,7 @@ where
         match rx.recv_timeout(left) {
             Ok((RouteKind::Lan, ok)) => lan = Some(ok),
             Ok((RouteKind::Tailnet, ok)) => tailnet = Some(ok),
+            Ok((RouteKind::Local, _)) => {}
             Err(_) => break,
         }
     }
@@ -348,12 +532,18 @@ pub fn contract_gaps(index: &Value) -> Vec<String> {
 
 /// Everything the client would show, as text, without a screen (for --dogma-dump). Read-only.
 pub fn dump(deck: &dyn Deck, token: Option<&str>, stream_lines: usize) -> Result<String, String> {
-    let mut out = String::new();
     let t0 = Instant::now();
     let Some(route) = deck.elect() else {
         return Err("out of network: no answer from the LAN or the tailnet address".into());
     };
-    out += &format!("route: {} {} (elected in {} ms)\n", route.kind.label(), route.base, t0.elapsed().as_millis());
+    let head = format!("route: {} {} (elected in {} ms)\n", route.kind.label(), route.base, t0.elapsed().as_millis());
+    dump_on(deck, &route, token, stream_lines).map(|rest| head + &rest)
+}
+
+/// The same read-only dump on a known route (the own radio's, which is not elected).
+pub fn dump_on(deck: &dyn Deck, route: &Route, token: Option<&str>, stream_lines: usize) -> Result<String, String> {
+    let route = route.clone();
+    let mut out = String::new();
     let index = deck.get(&route, "", token).map_err(|e| e.text())?;
     let gaps = contract_gaps(&index);
     out += &if gaps.is_empty() { format!("contract: ok ({} routes checked)\n", NEEDED_ROUTES.len()) } else { format!("contract: {}\n", gaps.join("; ")) };
@@ -749,6 +939,73 @@ impl Read for Tone {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn source_and_plan() {
+        for s in Source::ALL {
+            assert_eq!(Source::from_id(s.id()), Some(s));
+        }
+        assert_eq!(Source::from_id(" local\n"), Some(Source::Local));
+        assert_eq!(Source::from_id("radio"), None);
+        assert_eq!(plan(Source::Auto, true, true), Plan::Local);
+        assert_eq!(plan(Source::Auto, true, false), Plan::Network);
+        assert_eq!(plan(Source::Auto, false, true), Plan::Network);
+        assert_eq!(plan(Source::Local, false, true), Plan::NoRadio);
+        assert_eq!(plan(Source::Local, true, false), Plan::NoProgram);
+        assert_eq!(plan(Source::Local, false, false), Plan::NoProgram);
+        assert_eq!(plan(Source::Network, true, true), Plan::Network);
+    }
+
+    #[test]
+    fn sdr_detection() {
+        let root = std::env::temp_dir().join(format!("flatline-sdr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dev = |name: &str, vid: &str, pid: &str| {
+            let d = root.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("idVendor"), format!("{vid}\n")).unwrap();
+            std::fs::write(d.join("idProduct"), format!("{pid}\n")).unwrap();
+        };
+        assert!(!sdr_present(&root), "no tree, no radio");
+        dev("1-1", "1d6b", "0002"); // a root hub
+        dev("1-2", "0bda", "8153"); // a Realtek network adapter, not a radio
+        assert!(!sdr_present(&root));
+        dev("3-1", "0BDA", "2838");
+        assert!(sdr_present(&root), "an RTL2832U, case ignored");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn radio_commands() {
+        let (bin, share, data, state) = (Path::new("/b"), Path::new("/s"), Path::new("/d"), Path::new("/st"));
+        let l = radio_launch(bin, share, data, state, false);
+        assert_eq!(l.scanner.program, PathBuf::from("/usr/bin/nice"));
+        assert_eq!(&l.scanner.args[..3], ["-n", "10", "/b/dogma"]);
+        let has = |args: &[String], flag: &str, value: &str| args.windows(2).any(|w| w[0] == flag && w[1] == value);
+        for (flag, value) in [("--bandas", "/s/bandas.toml"), ("--base", "/d/dogma.db"), ("--memorias", "/d/memorias.toml"), ("--ajustes", "/d/ajustes.toml"), ("--catalogo", "/s/catalogo.toml"), ("--atribuciones", "/s/atribuciones.toml")] {
+            assert!(has(&l.scanner.args, flag, value), "scanner {flag}");
+        }
+        for f in ["--sin-pantalla", "--sin-turnos", "--sin-sondas"] {
+            assert!(l.scanner.args.iter().any(|a| a == f), "{f}");
+        }
+        assert!(!l.scanner.args.iter().any(|a| a == "--sintetico"));
+        assert!(has(&l.web.args, "--escucha", "127.0.0.1:8737"));
+        assert!(has(&l.web.args, "--ficha-control-archivo", "/st/ficha-control"));
+        assert!(has(&l.web.args, "--deck", "/d/deck"));
+        assert!(l.web.args.iter().any(|a| a == "--sin-exploracion"));
+        for a in ["--datos-de-vuelos", "--mapa", "--sin-ficha"] {
+            assert!(!l.web.args.iter().any(|x| x == a), "{a} must never be passed");
+        }
+        // one private socket, the same for both
+        let sock = ("DOGMA_SOCKET".to_owned(), "/st/dogma.sock".to_owned());
+        assert!(l.scanner.env.contains(&sock) && l.web.env.contains(&sock));
+        assert_eq!(l.make_token.args, ["--renovar-ficha-control", "--ficha-control-archivo", "/st/ficha-control"]);
+        let syn = radio_launch(bin, share, data, state, true);
+        let at = syn.scanner.args.iter().position(|a| a == "--sintetico").expect("synthetic");
+        assert_eq!(syn.scanner.args[at + 1..], SYNTHETIC_SIGNALS);
+    }
+
     use super::*;
 
     fn targets(tailnet: bool) -> Targets {

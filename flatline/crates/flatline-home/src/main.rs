@@ -18,6 +18,7 @@ mod accent;
 mod apps;
 mod disks;
 mod dogma;
+mod dogma_radio;
 mod files;
 mod gamepad;
 mod network;
@@ -34,7 +35,7 @@ const TILES: [&str; 6] = ["apps", "network", "display", "desktop", "files", "sys
 const COLUMNS: usize = 3;
 
 const USAGE: &str = "\
-flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--dogma-dump [LINES]] [--hotspot show|on|off|uplink auto|lan|usb] [--version]
+flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--dogma-dump [LINES]] [--dogma-radio real|synthetic] [--hotspot show|on|off|uplink auto|lan|usb] [--version]
 
   --mock       use fixed data instead of reading the system
   --self-test  open the screen, run the event loop for a moment, then exit 0
@@ -43,6 +44,8 @@ flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-du
                put --mock first to use the fixed data
   --bt-dump    print the Bluetooth adapter and devices; with SECS, search that long first
   --dogma-dump read the Dogma deck (route, contract, status; LINES of the live stream), read-only
+  --dogma-radio start the own radio (dogma + dogma-web on loopback; synthetic: no SDR needed),
+             dump it, move its dial, stop it and check nothing is left running
                (as the Bluetooth app does: pairable only while searching)
   --hotspot    show, turn on or turn off Network › Hotspot (as the screen does), or choose
                where its internet comes from; the password is never printed, only its length
@@ -1010,7 +1013,8 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             let _ = snap;
             press(w, "b");
             ok(w.get_screen() == "home", "B back to Home".into())?;
-            // Dogma (src/dogma.rs) against dogma::Mock
+            // Dogma (src/dogma.rs) against dogma::Mock; no SDR first, so Automatic goes to the network
+            crate::dogma::MOCK_SDR.store(false, std::sync::atomic::Ordering::SeqCst);
             w.invoke_open_screen("dogma".into());
             Ok(())
         })),
@@ -1080,6 +1084,33 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             ok(lines.iter().any(|l| l.starts_with("Heard on air (quoted)=« ")), format!("the transcript is quoted as data ({lines:?})"))?;
             shot(w, snap, "dogma-bulletin")?;
             w.invoke_open_overlay("".into());
+            // Mini-Dogma's source (SPEC-mini-dogma): X on Status
+            press(w, "r");
+            ok(w.get_dogma_tab() == 0, "R from Bulletins wraps to Status".into())?;
+            press(w, "x");
+            ok(w.get_overlay() == "choice" && w.get_choice_items().row_count() == 4 && w.get_choice_current() == 0, format!("X on Status: 3 sources + cancel, on Automatic (items {})", w.get_choice_items().row_count()))?;
+            shot(w, snap, "dogma-source")?;
+            crate::dogma::MOCK_SDR.store(true, std::sync::atomic::Ordering::SeqCst);
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(flatline_core::dogma::load_source() == flatline_core::dogma::Source::Local, "Own radio is saved".into())?;
+            ok(w.get_dogma_route() == "OWN RADIO" && w.get_dogma_live() == "LIVE", format!("with an SDR the own radio answers ({} · {})", w.get_dogma_route(), w.get_dogma_live()))?;
+            shot(w, snap, "dogma-own-radio")?;
+            crate::dogma::MOCK_SDR.store(false, std::sync::atomic::Ordering::SeqCst);
+            press(w, "y");
+            ok(w.get_dogma_route() == "NO RADIO" && w.get_dogma_message_error(), format!("own radio without an SDR: NO RADIO and what to do ({} · {})", w.get_dogma_route(), w.get_dogma_message()))?;
+            press(w, "x");
+            ok(w.get_choice_current() == 1, "the menu opens on the current source (Own radio)".into())?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            ok(flatline_core::dogma::load_source() == flatline_core::dogma::Source::Network && w.get_dogma_route() == "LAN", format!("Dogma on the network: back to the LAN ({})", w.get_dogma_route()))?;
+            let _ = flatline_core::dogma::save_source(flatline_core::dogma::Source::Auto);
             press(w, "b");
             ok(w.get_screen() == "apps", "B leaves Dogma".into())?;
             flatline_core::dogma::forget_token();
@@ -1409,6 +1440,17 @@ fn main() -> ExitCode {
                         ExitCode::from(1)
                     }
                 };
+            }
+            "--dogma-radio" => {
+                let synthetic = match args.next().as_deref() {
+                    Some("synthetic") => true,
+                    Some("real") => false,
+                    _ => {
+                        eprintln!("flatline-home: --dogma-radio takes real or synthetic");
+                        return ExitCode::from(2);
+                    }
+                };
+                return dogma::radio_check(synthetic);
             }
             "--bt-dump" => {
                 let secs: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(0);

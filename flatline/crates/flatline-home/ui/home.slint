@@ -654,7 +654,7 @@ export component HomeWindow inherits Window {
         if (key == "bt-forgetting") { return @tr("Forgetting {}...", arg); }
         if (key == "bt-forgot") { return @tr("{} forgotten", arg); }
         if (key == "dogma-audio-on") { return @tr("Listening here: this takes 1 of the deck's 2 listeners while it plays"); }
-        if (key == "dogma-keys-status") { return @tr("Up/Down scroll · L/R tabs · Y reconnect · B back"); }
+        if (key == "dogma-keys-status") { return @tr("Up/Down scroll · L/R tabs · X source · Y reconnect · B back"); }
         if (key == "Status") { return @tr("Status"); }
         if (key == "Dial") { return @tr("Dial"); }
         if (key == "Contacts") { return @tr("Contacts"); }
@@ -688,6 +688,16 @@ export component HomeWindow inherits Window {
         if (key == "listening") { return @tr("listening"); }
         if (key == "silent") { return @tr("silent"); }
         if (key == "dogma-out-of-network") { return @tr("No answer from the deck. At home: is Wi-Fi on? Away: is Tailscale up? (sudo tailscale up)"); }
+        if (key == "OWN RADIO") { return @tr("OWN RADIO"); }
+        if (key == "NO RADIO") { return @tr("NO RADIO"); }
+        if (key == "NO PROGRAM") { return @tr("NO PROGRAM"); }
+        if (key == "STARTING THE RADIO") { return @tr("STARTING THE RADIO"); }
+        if (key == "dogma-no-radio") { return @tr("No radio: plug an RTL2832U SDR into a USB port, or press X and pick Dogma on the network"); }
+        if (key == "dogma-no-program") { return @tr("The own radio is not installed: install the flatline-dogma-radio package, or press X and pick Dogma on the network"); }
+        if (key == "Listen from") { return @tr("Listen from"); }
+        if (key == "dogma-source-detail") { return @tr("Own radio: an SDR on this device's USB, started only while Mini-Dogma is open. Automatic uses it when one is plugged in."); }
+        if (key == "Own radio") { return @tr("Own radio"); }
+        if (key == "Dogma on the network") { return @tr("Dogma on the network"); }
         if (key == "dogma-stream-busy") { return @tr("Live stream busy (2 in use): reading every 3 s"); }
         if (key == "dogma-wrong-token") { return @tr("Invalid control token (renewed on the deck?): type it again"); }
         if (key == "dogma-need-token") { return @tr("The deck asks for its control token: press A on the Dial to connect control"); }
@@ -733,7 +743,8 @@ export component HomeWindow inherits Window {
         if (key == "Fingerprint") { return @tr("Fingerprint"); }
         if (key == "Seen") { return @tr("Seen"); }
         if (key == "Best SNR") { return @tr("Best SNR"); }
-        if (key == "the radio deck, by LAN or Tailscale") { return @tr("the radio deck, by LAN or Tailscale"); }
+        if (key == "Mini-Dogma") { return @tr("Mini-Dogma"); }
+        if (key == "radio scanner: own SDR, or a Dogma by LAN or Tailscale") { return @tr("radio scanner: own SDR, or a Dogma by LAN or Tailscale"); }
         if (key == "Accent color") { return @tr("Accent color"); }
         if (key == "Pink") { return @tr("Pink"); }
         if (key == "Cyan") { return @tr("Cyan"); }

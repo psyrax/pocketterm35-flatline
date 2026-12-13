@@ -1119,6 +1119,7 @@ version = "0.0.1"
 dependencies = [
  "chrono",
  "flatline-core",
+ "libc",
  "png 0.17.16",
  "serde_json",
  "slint",

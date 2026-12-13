@@ -1,5 +1,7 @@
-//! The Dogma app: a client of the radio-scanner deck, over the LAN or the tailnet.
-//! Spec: vault Flatline/SPEC-dogma.md (agreed with the deck's owner). Receive-only.
+//! The Mini-Dogma app: a client of a Dogma radio scanner, over the LAN or the tailnet, or of this
+//! device's own radio (an optional RTL-SDR; see dogma_radio.rs).
+//! Specs: vault Flatline/SPEC-dogma.md and SPEC-mini-dogma.md (agreed with the deck's owner).
+//! Receive-only.
 //!
 //! The deck caps live streams at 2 and listeners at 2 for everyone, so this app holds a stream
 //! only on the Status and Dial tabs and a listener only while the user listens; both are let go
@@ -13,11 +15,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use flatline_core::dogma::{self, ApiError, Deck, Route, StepBatch};
+use flatline_core::dogma::{self, ApiError, Deck, Plan, Route, RouteKind, Source, StepBatch};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 
+use crate::dogma_radio::LocalRadio;
 use crate::{DetailLine, DogmaRow, HomeWindow, MenuItem};
+
+/// --mock: is the fake SDR plugged in? (The self-test unplugs it.)
+pub static MOCK_SDR: AtomicBool = AtomicBool::new(true);
 
 const TABS: [&str; 4] = ["Status", "Dial", "Contacts", "Bulletins"];
 /// Rows that fit the list area at once (30 px each, fewer when they are two-line).
@@ -28,7 +34,12 @@ type Listening = (Arc<AtomicBool>, Arc<Mutex<Option<Child>>>);
 
 struct Dogma {
     mock: bool,
+    /// FLATLINE_DOGMA_SYNTHETIC=1: the own radio runs on synthetic signals, no SDR needed.
+    synthetic: bool,
     deck: Arc<dyn Deck>,
+    source: Cell<Source>,
+    /// The own radio while the app is open in local mode.
+    radio: Arc<Mutex<Option<LocalRadio>>>,
     route: RefCell<Option<Route>>,
     token: RefCell<Option<String>>,
     tab: Cell<usize>,
@@ -83,6 +94,7 @@ impl Dogma {
 
     fn route_label(&self, w: &HomeWindow) {
         let label = match &*self.route.borrow() {
+            Some(r) if r.kind == RouteKind::Local => tr(w, "OWN RADIO").to_string(),
             Some(r) => r.kind.label().to_owned(),
             None => tr(w, "OUT OF NETWORK").to_string(),
         };
@@ -91,6 +103,7 @@ impl Dogma {
 
     fn open(self: &Rc<Self>, w: &HomeWindow) {
         self.shown.set(true);
+        self.source.set(dogma::load_source());
         // also under --mock: the self-test goes through "connect control" (its config is a temp dir)
         *self.token.borrow_mut() = dogma::load_token();
         w.set_dogma_tabs(model(TABS.iter().map(|t| tr(w, t)).collect()));
@@ -119,29 +132,143 @@ impl Dogma {
         self.stop_audio();
         self.timer.borrow_mut().take();
         self.typed.borrow_mut().take();
+        self.stop_radio();
     }
 
-    /// Pick LAN or tailnet (in a thread: up to 2.5 s), then start what the tab needs.
+    /// Let the own radio go, in a thread: the scanner may take seconds to close the SDR.
+    fn stop_radio(&self) {
+        if let Some(radio) = self.radio.lock().unwrap().take() {
+            std::thread::spawn(move || radio.stop());
+        }
+    }
+
+    fn sdr(&self) -> bool {
+        if self.mock {
+            MOCK_SDR.load(Ordering::SeqCst)
+        } else {
+            self.synthetic || dogma::sdr_present(std::path::Path::new("/sys/bus/usb/devices"))
+        }
+    }
+
+    fn installed(&self) -> bool {
+        self.mock || dogma::radio_installed(std::path::Path::new(dogma::RADIO_BIN_DIR))
+    }
+
+    /// The route was chosen: the token goes with it (the own radio's never mixes with the deck's).
+    fn set_route(&self, w: &HomeWindow, route: Option<Route>) {
+        let local = route.as_ref().is_some_and(|r| r.kind == RouteKind::Local);
+        *self.token.borrow_mut() = match (local, self.mock) {
+            (true, true) => Some(dogma::MOCK_TOKEN.to_owned()),
+            (true, false) => dogma::load_local_token(),
+            (false, _) => dogma::load_token(),
+        };
+        *self.route.borrow_mut() = route.clone();
+        self.route_label(w);
+        match route {
+            Some(r) => {
+                eprintln!("flatline-home: dogma: route {} {}", r.kind.label(), r.base);
+                self.message(w, "", false);
+                self.tab_started(w);
+            }
+            None => self.message(w, tr(w, "dogma-out-of-network"), true),
+        }
+        self.render(w);
+    }
+
+    fn is_local(&self) -> bool {
+        self.route.borrow().as_ref().is_some_and(|r| r.kind == RouteKind::Local)
+    }
+
+    /// Pick the source: the own radio (started here, up to 20 s), or LAN or tailnet (in a
+    /// thread: up to 2.5 s); then start what the tab needs.
     fn elect(&self, w: &HomeWindow) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         w.set_dogma_route(tr(w, "CONNECTING"));
         w.set_dogma_live("".into());
-        let (deck, weak) = (self.deck.clone(), w.as_weak());
-        std::thread::spawn(move || {
-            let route = deck.elect();
-            ui(&weak, move |w, d| {
-                *d.route.borrow_mut() = route.clone();
-                d.route_label(w);
-                match route {
-                    Some(r) => {
-                        eprintln!("flatline-home: dogma: route {} {}", r.kind.label(), r.base);
-                        d.message(w, "", false);
-                        d.tab_started(w);
-                    }
-                    None => d.message(w, tr(w, "dogma-out-of-network"), true),
+        self.route.borrow_mut().take();
+        let weak = w.as_weak();
+        match dogma::plan(self.source.get(), self.sdr(), self.installed()) {
+            Plan::NoRadio | Plan::NoProgram => {
+                self.stop_radio();
+                let no_radio = dogma::plan(self.source.get(), self.sdr(), self.installed()) == Plan::NoRadio;
+                w.set_dogma_route(tr(w, if no_radio { "NO RADIO" } else { "NO PROGRAM" }));
+                self.message(w, tr(w, if no_radio { "dogma-no-radio" } else { "dogma-no-program" }), true);
+                self.render(w);
+            }
+            Plan::Local => {
+                w.set_dogma_route(tr(w, "STARTING THE RADIO"));
+                let route = Route { kind: RouteKind::Local, base: dogma::LOCAL_BASE.into() };
+                if self.mock {
+                    return self.set_route(w, Some(Route { kind: RouteKind::Local, base: "http://mock-radio:8737".into() }));
                 }
-            });
-        });
+                let (radio, synthetic) = (self.radio.clone(), self.synthetic);
+                std::thread::spawn(move || {
+                    let result = {
+                        let mut held = radio.lock().unwrap();
+                        if held.as_mut().is_some_and(|r| !r.alive()) {
+                            if let Some(dead) = held.take() {
+                                dead.stop();
+                            }
+                        }
+                        if held.is_none() {
+                            LocalRadio::start(synthetic).map(|r| *held = Some(r))
+                        } else {
+                            Ok(())
+                        }
+                    };
+                    ui(&weak, move |w, d| {
+                        if !d.shown.get() {
+                            // the app was left while the radio started
+                            d.stop_radio();
+                            return;
+                        }
+                        match result {
+                            Ok(()) => d.set_route(w, Some(route)),
+                            Err(e) => {
+                                eprintln!("flatline-home: dogma radio: {e}");
+                                w.set_dogma_route(tr(w, "NO RADIO"));
+                                d.message(w, e, true);
+                            }
+                        }
+                    });
+                });
+            }
+            Plan::Network => {
+                self.stop_radio();
+                let deck = self.deck.clone();
+                std::thread::spawn(move || {
+                    let route = deck.elect();
+                    ui(&weak, move |w, d| d.set_route(w, route));
+                });
+            }
+        }
+    }
+
+    /// X on Status: where Mini-Dogma listens from.
+    fn source_menu(&self, w: &HomeWindow) {
+        let now = self.source.get();
+        let items: Vec<MenuItem> = Source::ALL
+            .iter()
+            .map(|s| MenuItem { id: s.id().into(), label: format!("{}{}", if *s == now { "● " } else { "" }, tr(w, s.label())).into(), danger: false })
+            .chain([MenuItem { id: "cancel".into(), label: tr(w, "Cancel"), danger: false }])
+            .collect();
+        w.set_choice_heading(tr(w, "Listen from"));
+        w.set_choice_detail(tr(w, "dogma-source-detail"));
+        w.set_choice_items(model(items));
+        w.set_choice_current(Source::ALL.iter().position(|s| *s == now).unwrap_or(0) as i32);
+        crate::choice_owner("dogma-source");
+        w.invoke_open_overlay("choice".into());
+    }
+
+    fn source_picked(&self, w: &HomeWindow, id: &str) {
+        let Some(source) = Source::from_id(id) else { return };
+        if let Err(e) = dogma::save_source(source) {
+            self.message(w, e, true);
+        }
+        if source != self.source.replace(source) {
+            self.stop_audio();
+            self.elect(w);
+        }
     }
 
     /// What a tab needs when it is shown: the live stream (Status, Dial) or its list.
@@ -290,6 +417,8 @@ impl Dogma {
     fn api_error(&self, w: &HomeWindow, e: &ApiError) {
         eprintln!("flatline-home: dogma: {}", e.text());
         match e {
+            // the own radio's token is born here: never forget it, and never the deck's for it
+            ApiError::WrongToken if self.is_local() => self.message(w, e.text(), true),
             ApiError::WrongToken => {
                 dogma::forget_token();
                 self.token.borrow_mut().take();
@@ -428,6 +557,7 @@ impl Dogma {
             "r" => self.set_tab(w, (self.tab.get() + 1) % TABS.len()),
             "b" | "backspace" => w.invoke_open_screen("apps".into()),
             "y" if self.tab.get() == 0 => self.elect(w),
+            "x" if self.tab.get() == 0 => self.source_menu(w),
             "y" if self.tab.get() >= 2 => self.fetch_list(w, self.tab.get()),
             _ if self.tab.get() == 1 => self.dial_key(w, key),
             "up" | "down" if self.tab.get() == 0 => {
@@ -557,7 +687,10 @@ impl Dogma {
         } else {
             items.push(("sintonizar", "Open the tuner"));
         }
-        items.extend([("barrer", "Back to scanning"), ("forget", "Forget the control token")]);
+        items.push(("barrer", "Back to scanning"));
+        if !self.is_local() {
+            items.push(("forget", "Forget the control token"));
+        }
         let mut menu: Vec<MenuItem> = items.iter().map(|(id, label)| MenuItem { id: (*id).into(), label: tr(w, label), danger: *id == "forget" }).collect();
         menu.push(MenuItem { id: "cancel".into(), label: tr(w, "Cancel"), danger: false });
         w.set_choice_heading(tr(w, "Dial"));
@@ -738,11 +871,66 @@ fn play(deck: &dyn Deck, route: &Route, token: &str, stop: &AtomicBool, player: 
     Ok(())
 }
 
+/// --dogma-radio: start the own radio, read it like --dogma-dump, tune and step its dial, stop
+/// it, and check that no dogma process is left behind. Evidence for the device, no UI.
+pub fn radio_check(synthetic: bool) -> std::process::ExitCode {
+    use std::process::ExitCode;
+    let fail = |e: String| {
+        eprintln!("flatline-home: dogma radio: {e}");
+        ExitCode::from(1)
+    };
+    if !synthetic && !dogma::sdr_present(std::path::Path::new("/sys/bus/usb/devices")) {
+        return fail("no RTL-SDR plugged in (0bda:2838/2832); try: --dogma-radio synthetic".into());
+    }
+    let t0 = Instant::now();
+    let radio = match LocalRadio::start(synthetic) {
+        Ok(r) => r,
+        Err(e) => return fail(e),
+    };
+    println!("radio: up in {} ms{}", t0.elapsed().as_millis(), if synthetic { " (synthetic signals)" } else { "" });
+    let deck = dogma::Http::new(dogma::Targets { lan: dogma::LOCAL_BASE.into(), tailnet: None });
+    let route = Route { kind: RouteKind::Local, base: dogma::LOCAL_BASE.into() };
+    let token = dogma::load_local_token();
+    println!("control token: {}", token.as_ref().map(|t| format!("{} chars", t.len())).unwrap_or_else(|| "missing".into()));
+    let mut ok = true;
+    match dogma::dump_on(&deck, &route, token.as_deref(), 3) {
+        Ok(text) => print!("{text}"),
+        Err(e) => {
+            ok = false;
+            println!("dump: {e}");
+        }
+    }
+    if let Some(t) = token.as_deref() {
+        for (path, body) in [("sintonizar", json!({"mhz": 146.52})), ("dial", json!({"accion": "mover", "valor": 3}))] {
+            match deck.post(&route, path, body.clone(), t) {
+                Ok(_) => println!("order {path} {body}: ok"),
+                Err(e) => {
+                    ok = false;
+                    println!("order {path} {body}: {}", e.text());
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        match deck.get(&route, "estado", Some(t)) {
+            Ok(v) => println!("tuner: {}", dogma::tuner(&v["escaner"]).map(|t| dogma::mhz_text(t.mhz)).unwrap_or_else(|| "closed".into())),
+            Err(e) => println!("estado: {}", e.text()),
+        }
+        let _ = deck.post(&route, "barrer", json!({}), t);
+    }
+    radio.stop();
+    let left = Command::new("pgrep").args(["-u", &std::env::var("USER").unwrap_or_default(), "-f", dogma::RADIO_BIN_DIR]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned()).unwrap_or_default();
+    println!("left running after stop: {}", if left.is_empty() { "none".to_owned() } else { left.replace('\n', ",") });
+    if ok && left.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
 pub fn wire(window: &HomeWindow, mock: bool) {
     let deck: Arc<dyn Deck> = if mock { Arc::new(dogma::Mock::default()) } else { Arc::new(dogma::Http::new(dogma::load_targets())) };
     let d = Rc::new(Dogma {
         mock,
+        synthetic: std::env::var("FLATLINE_DOGMA_SYNTHETIC").is_ok_and(|v| v == "1"),
         deck,
+        source: Cell::new(Source::Auto),
+        radio: Arc::new(Mutex::new(None)),
         route: RefCell::new(None),
         token: RefCell::new(None),
         tab: Cell::new(0),
@@ -787,6 +975,12 @@ pub fn wire(window: &HomeWindow, mock: bool) {
     crate::on_choice("dogma", move |choice| {
         if let Some(w) = weak.upgrade() {
             with_me(|d| d.picked(&w, choice));
+        }
+    });
+    let weak = window.as_weak();
+    crate::on_choice("dogma-source", move |choice| {
+        if let Some(w) = weak.upgrade() {
+            with_me(|d| d.source_picked(&w, choice));
         }
     });
 }

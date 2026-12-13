@@ -29,7 +29,7 @@ const APPS: &[(&str, &str, &str, &str, &str)] = &[
     ("sono", "Sono", "music from ~/Music and USB", "))", "external"),
     ("kine", "Kine", "video from ~/Videos and USB", "[>", "external"),
     ("bluetooth", "Bluetooth", "pair keyboards, mice, gamepads", "<B>", "internal"),
-    ("dogma", "Dogma", "the radio deck, by LAN or Tailscale", "((·))", "internal"),
+    ("dogma", "Mini-Dogma", "radio scanner: own SDR, or a Dogma by LAN or Tailscale", "((·))", "internal"),
 ];
 
 pub fn notes_path() -> PathBuf {
