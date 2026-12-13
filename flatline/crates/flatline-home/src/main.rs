@@ -34,7 +34,7 @@ const TILES: [&str; 6] = ["apps", "network", "display", "desktop", "files", "sys
 const COLUMNS: usize = 3;
 
 const USAGE: &str = "\
-flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--dogma-dump [LINES]] [--version]
+flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-dump [SECS]] [--dogma-dump [LINES]] [--hotspot show|on|off|uplink auto|lan|usb] [--version]
 
   --mock       use fixed data instead of reading the system
   --self-test  open the screen, run the event loop for a moment, then exit 0
@@ -44,6 +44,8 @@ flatline-home [--mock] [--self-test] [--snapshot FILE.png] [--net-dump] [--bt-du
   --bt-dump    print the Bluetooth adapter and devices; with SECS, search that long first
   --dogma-dump read the Dogma deck (route, contract, status; LINES of the live stream), read-only
                (as the Bluetooth app does: pairable only while searching)
+  --hotspot    show, turn on or turn off Network › Hotspot (as the screen does), or choose
+               where its internet comes from; the password is never printed, only its length
   --version    print the version and the display backends built in
 
 The display backend is chosen with SLINT_BACKEND (winit, linuxkms, linuxkms-software, ...).
@@ -84,6 +86,16 @@ type ChoiceHook = Box<dyn Fn(&str)>;
 thread_local! {
     static CHOICE_HOOKS: RefCell<Vec<(&'static str, ChoiceHook)>> = RefCell::new(Vec::new());
     static CHOICE_OWNER: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") };
+}
+
+/// A per-user settings file: $XDG_CONFIG_HOME/flatline/<name> (~/.config when unset).
+pub fn config_path(name: &str) -> std::path::PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("flatline")
+        .join(name)
 }
 
 /// The "choice" overlay is shared (Settings pickers, the hotspot confirmation): each opener says
@@ -949,7 +961,39 @@ fn network_self_test(weak: slint::Weak<HomeWindow>, snapshot: Option<String>, fa
             let text = |m: slint::ModelRc<DetailLine>| (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>().join("; ");
             let lines = text(w.get_hotspot_lines());
             ok(w.get_hotspot_on() && lines.contains("mock-pass-1") && lines.contains("10.42.0.1"), format!("on: password and address shown ({lines})"))?;
+            let qr = w.get_hotspot_qr().size();
+            ok(w.get_hotspot_qr_shown() && qr.width >= 100 && qr.width == qr.height, format!("on: QR to join shown ({}x{})", qr.width, qr.height))?;
+            ok(lines.contains("USB (usb0)") && lines.contains("Automatic"), format!("internet for devices: the USB phone, choice Automatic ({lines})"))?;
             shot(w, snap, "network-hotspot")?;
+            press(w, "x");
+            Ok(())
+        })),
+        (900, Box::new(move |w, snap| {
+            // the list of interfaces is read on the network worker first
+            ok(w.get_overlay() == "choice" && w.get_choice_items().row_count() == 3, "X: where internet comes from, 3 choices".into())?;
+            shot(w, snap, "network-hotspot-uplink")?;
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _snap| {
+            // built-in LAN has no cable in the mock: refused, said, and not saved
+            ok(w.get_net_error().contains("no cable"), format!("LAN without a cable is refused ({})", w.get_net_error()))?;
+            ok(crate::network::load_uplink() == flatline_core::net::UplinkChoice::Auto, "a refused choice is not saved".into())?;
+            press(w, "x");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _snap| {
+            ok(w.get_overlay() == "choice", "X again".into())?;
+            press(w, Key::DownArrow);
+            press(w, Key::DownArrow);
+            press(w, "a");
+            Ok(())
+        })),
+        (900, Box::new(move |w, _snap| {
+            let text = |m: slint::ModelRc<DetailLine>| (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|l| format!("{}={}", l.label, l.value)).collect::<Vec<_>>().join("; ");
+            let lines = text(w.get_hotspot_lines());
+            ok(crate::network::load_uplink() == flatline_core::net::UplinkChoice::Usb && lines.contains("Internet from=USB"), format!("USB chosen and saved ({lines})"))?;
             press(w, "y");
             press(w, "a");
             Ok(())
@@ -1307,6 +1351,47 @@ fn main() -> ExitCode {
                 }
                 println!("ssh: {}", b.ssh_state());
                 return ExitCode::SUCCESS;
+            }
+            "--hotspot" => {
+                let b: Box<dyn SystemBackend> = if mock { Box::new(MockBackend::default()) } else { Box::new(LinuxBackend) };
+                let action = args.next().unwrap_or_else(|| "show".into());
+                let done = match action.as_str() {
+                    "show" => Ok(()),
+                    "on" => b.set_hotspot(true),
+                    "off" => b.set_hotspot(false),
+                    "uplink" => match args.next().as_deref().and_then(flatline_core::net::UplinkChoice::from_id) {
+                        Some(c) => b.set_uplink(c).map(|i| println!("uplink: {}", i.unwrap_or_else(|| "auto".into()))),
+                        None => {
+                            eprintln!("flatline-home: --hotspot uplink takes auto, lan or usb");
+                            return ExitCode::from(2);
+                        }
+                    },
+                    _ => {
+                        eprintln!("flatline-home: --hotspot takes show, on, off or uplink");
+                        return ExitCode::from(2);
+                    }
+                };
+                if let Err(e) = done {
+                    eprintln!("flatline-home: hotspot {action}: {e}");
+                    return ExitCode::from(1);
+                }
+                return match b.hotspot() {
+                    Ok(h) => {
+                        let pw = h.password.as_ref().map_or("none".into(), |p| format!("{} characters", p.chars().count()));
+                        println!("hotspot: exists {} · active {} · ssid {} · password {pw}", h.exists, h.active, h.ssid);
+                        println!("clients: {:?} · address: {:?}", h.clients, h.address);
+                        match b.uplinks() {
+                            Ok(all) if all.is_empty() => println!("uplink: no wired interface"),
+                            Ok(all) => all.iter().for_each(|u| println!("uplink: {u:?}")),
+                            Err(e) => println!("uplink: error: {e}"),
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("flatline-home: hotspot: {e}");
+                        ExitCode::from(1)
+                    }
+                };
             }
             "--dogma-dump" => {
                 let lines: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(2);

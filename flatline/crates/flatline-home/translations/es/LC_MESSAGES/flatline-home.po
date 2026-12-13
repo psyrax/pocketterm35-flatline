@@ -1605,3 +1605,33 @@ msgstr "el deck de radio, por LAN o Tailscale"
 
 msgid "Listening here: this takes 1 of the deck's 2 listeners while it plays"
 msgstr "Oyendo aquí: ocupa 1 de los 2 oyentes del deck mientras suena"
+
+msgid "Internet from"
+msgstr "Internet desde"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Built-in LAN"
+msgstr "LAN integrada"
+
+msgid "not plugged in"
+msgstr "nada conectado"
+
+msgid "unmanaged"
+msgstr "sin administrar"
+
+msgid "Internet for the hotspot from"
+msgstr "Internet del hotspot desde"
+
+msgid "Wi-Fi is the access point, so internet comes from the LAN port or USB (adapter or phone)."
+msgstr "El Wi-Fi es el punto de acceso: el internet llega por el puerto LAN o por USB (adaptador o teléfono)."
+
+msgid "Switching the hotspot's internet..."
+msgstr "Cambiando el internet del hotspot..."
+
+msgid "Scan to join"
+msgstr "Escanea para conectarte"
+
+msgid "internet from"
+msgstr "internet desde"

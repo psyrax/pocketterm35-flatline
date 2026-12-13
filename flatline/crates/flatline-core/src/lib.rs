@@ -138,6 +138,10 @@ pub trait SystemBackend: Send + Sync {
     fn set_hotspot(&self, on: bool) -> Result<(), String>;
     /// Make the hotspot again with a new password; refused while it is on.
     fn new_hotspot_password(&self) -> Result<(), String>;
+    /// Wired interfaces the hotspot can send its traffic out through (built-in LAN, USB).
+    fn uplinks(&self) -> Result<Vec<net::Uplink>, String>;
+    /// Prefer one of them (bringing it up if needed); returns the interface used, None for Auto.
+    fn set_uplink(&self, choice: net::UplinkChoice) -> Result<Option<String>, String>;
     /// SSH server state, e.g. "active", "inactive".
     fn ssh_state(&self) -> String;
 
@@ -209,6 +213,12 @@ impl SystemBackend for LinuxBackend {
     fn new_hotspot_password(&self) -> Result<(), String> {
         net::NetworkManager::connect()?.new_hotspot_password()
     }
+    fn uplinks(&self) -> Result<Vec<net::Uplink>, String> {
+        net::NetworkManager::connect()?.uplinks()
+    }
+    fn set_uplink(&self, choice: net::UplinkChoice) -> Result<Option<String>, String> {
+        net::NetworkManager::connect()?.set_uplink(choice)
+    }
     fn ssh_state(&self) -> String {
         systemd_unit_state("ssh.service").unwrap_or_else(|e| format!("unknown ({e})"))
     }
@@ -256,6 +266,7 @@ pub struct MockBackend {
     wifi: Mutex<(bool, Vec<WifiNetwork>)>,
     settings: Mutex<system::Settings>,
     hotspot: Mutex<net::Hotspot>,
+    uplinks: Mutex<Vec<net::Uplink>>,
 }
 
 impl Default for MockBackend {
@@ -280,6 +291,11 @@ impl Default for MockBackend {
                 ],
             )),
             hotspot: Mutex::new(net::Hotspot { ssid: net::hotspot_ssid("2c:cf:67:00:00:02"), ..net::Hotspot::default() }),
+            // no cable in the built-in port; a phone sharing its connection over USB
+            uplinks: Mutex::new(vec![
+                net::Uplink { iface: "eth0".into(), usb: false, state: "no cable".into(), ip4: None, default_route: false },
+                net::Uplink { iface: "usb0".into(), usb: true, state: "connected".into(), ip4: Some("172.20.10.2/28".into()), default_route: true },
+            ]),
             settings: Mutex::new(system::Settings {
                 timezone: "America/Mexico_City".into(),
                 ntp: true,
@@ -398,6 +414,23 @@ impl SystemBackend for MockBackend {
         h.exists = true;
         h.password = Some(if h.password.as_deref() == Some("mock-pass-1") { "mock-pass-2" } else { "mock-pass-1" }.into());
         Ok(())
+    }
+    fn uplinks(&self) -> Result<Vec<net::Uplink>, String> {
+        Ok(self.uplinks.lock().unwrap().clone())
+    }
+    fn set_uplink(&self, choice: net::UplinkChoice) -> Result<Option<String>, String> {
+        let mut all = self.uplinks.lock().unwrap();
+        if choice == net::UplinkChoice::Auto {
+            return Ok(None);
+        }
+        let Some(i) = all.iter().position(|u| choice.matches(u)) else { return Err("no such device".into()) };
+        if all[i].state == "no cable" {
+            return Err(format!("{} has no cable plugged in", all[i].iface));
+        }
+        for (j, u) in all.iter_mut().enumerate() {
+            u.default_route = j == i;
+        }
+        Ok(Some(all[i].iface.clone()))
     }
     fn ssh_state(&self) -> String {
         "active".into()

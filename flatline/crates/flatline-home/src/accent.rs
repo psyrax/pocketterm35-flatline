@@ -44,12 +44,7 @@ pub fn label(id: &str) -> &'static str {
 }
 
 fn path() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("flatline")
-        .join("accent")
+    crate::config_path("accent")
 }
 
 /// The saved accent; the default when there is none or it is not one we know.

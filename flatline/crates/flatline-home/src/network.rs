@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use flatline_core::net::Hotspot;
+use flatline_core::net::{Hotspot, Uplink, UplinkChoice};
 use flatline_core::{ConnectError, Details, NetStatus, SystemBackend, WifiNetwork};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel, Weak};
 
 use crate::{DetailLine, HomeWindow, MenuItem, WifiRow};
 
@@ -97,7 +97,7 @@ fn device_details(hostname: &str, st: &NetStatus, ssh: &str) -> Details {
 }
 
 /// Network › Hotspot. Values go through `say` too: the fixed ones are translation keys.
-fn hotspot_details(h: &Hotspot, ethernet_up: bool) -> Details {
+fn hotspot_details(h: &Hotspot, uplinks: &[Uplink], choice: UplinkChoice) -> Details {
     let mut d = vec![
         ("State".into(), if h.active { "hotspot-state-on" } else { "hotspot-state-off" }.into()),
         ("Name".into(), h.ssid.clone()),
@@ -108,8 +108,58 @@ fn hotspot_details(h: &Hotspot, ethernet_up: bool) -> Details {
         d.push(("Address".into(), h.address.clone().unwrap_or_else(|| "-".into())));
         d.push(("Devices".into(), h.clients.map(|n| n.to_string()).unwrap_or_else(|| "-".into())));
     }
-    d.push(("Internet for devices".into(), if ethernet_up { "Ethernet".into() } else { "hotspot-no-uplink".into() }));
+    d.push(("Internet from".into(), uplink_label(choice).into()));
+    d.push(("Internet for devices".into(), uplinks.iter().find(|u| u.default_route).map(uplink_text).unwrap_or_else(|| "hotspot-no-uplink".into())));
     d
+}
+
+fn uplink_label(c: UplinkChoice) -> &'static str {
+    match c {
+        UplinkChoice::Auto => "Automatic",
+        UplinkChoice::Lan => "Built-in LAN",
+        UplinkChoice::Usb => "USB",
+    }
+}
+
+/// "USB (usb0) · 172.20.10.2/28", "LAN (eth0) · no cable"
+fn uplink_text(u: &Uplink) -> String {
+    let kind = if u.usb { "USB" } else { "LAN" };
+    format!("{kind} ({}) · {}", u.iface, u.ip4.clone().unwrap_or_else(|| u.state.clone()))
+}
+
+/// The saved choice; Automatic when there is none.
+pub fn load_uplink() -> UplinkChoice {
+    std::fs::read_to_string(crate::config_path("hotspot-uplink")).ok().and_then(|s| UplinkChoice::from_id(&s)).unwrap_or_default()
+}
+
+fn save_uplink(c: UplinkChoice) {
+    let path = crate::config_path("hotspot-uplink");
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, format!("{}\n", c.id())) {
+        eprintln!("flatline-home: cannot save {}: {e}", path.display());
+    }
+}
+
+/// Side of the QR image, at most (whole pixels per module, so it stays sharp).
+const QR_PX: usize = 184;
+
+/// The hotspot's join code: black on white with a 4-module quiet zone, as readers expect.
+/// Built in memory only; the password never goes to a file or a log.
+fn qr_image(ssid: &str, password: &str) -> Option<Image> {
+    let (n, dark) = flatline_core::net::qr_modules(&flatline_core::net::wifi_qr_text(ssid, password))?;
+    let total = n + 8;
+    let scale = (QR_PX / total).max(1);
+    let px = total * scale;
+    let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(px as u32, px as u32);
+    for (i, p) in buf.make_mut_slice().iter_mut().enumerate() {
+        let (x, y) = ((i % px) / scale, (i / px) / scale);
+        let on = (4..4 + n).contains(&x) && (4..4 + n).contains(&y) && dark[(y - 4) * n + (x - 4)];
+        let v = if on { 0 } else { 255 };
+        *p = Rgb8Pixel { r: v, g: v, b: v };
+    }
+    Some(Image::from_rgb8(buf))
 }
 
 /// Read everything the screen shows and put it on the window.
@@ -121,6 +171,10 @@ pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
         let networks = if full { Some(b.wifi_networks()) } else { None };
         let ssh = if full { b.ssh_state() } else { String::new() };
         let hotspot = if full { Some(b.hotspot()) } else { None };
+        let uplinks = if full { b.uplinks().unwrap_or_else(|e| {
+            eprintln!("flatline-home: uplinks: {e}");
+            Vec::new()
+        }) } else { Vec::new() };
         let _ = weak.upgrade_in_event_loop(move |w| {
             match &status {
                 Ok(st) => {
@@ -133,7 +187,14 @@ pub fn refresh(worker: &Worker, weak: &Weak<HomeWindow>, full: bool) {
                     match &hotspot {
                         Some(Ok(h)) => {
                             w.set_hotspot_on(h.active);
-                            w.set_hotspot_lines(lines(&w, &hotspot_details(h, st.ethernet_ip4.is_some())));
+                            w.set_hotspot_lines(lines(&w, &hotspot_details(h, &uplinks, load_uplink())));
+                            match h.password.as_deref().and_then(|pw| qr_image(&h.ssid, pw)) {
+                                Some(img) => {
+                                    w.set_hotspot_qr(img);
+                                    w.set_hotspot_qr_shown(true);
+                                }
+                                None => w.set_hotspot_qr_shown(false),
+                            }
                         }
                         Some(Err(e)) => eprintln!("flatline-home: hotspot: {e}"),
                         None => {}
@@ -278,7 +339,68 @@ pub fn wire(window: &HomeWindow, worker: &Worker) -> Rc<Timer> {
             worker.run(move |b| {
                 busy(&weak2, "hotspot-starting", String::new());
                 match b.set_hotspot(true) {
-                    Ok(()) => busy(&weak2, "", String::new()),
+                    Ok(()) => match load_uplink() {
+                        UplinkChoice::Auto => busy(&weak2, "", String::new()),
+                        // the access point is up either way; a missing cable is only said
+                        c => match b.set_uplink(c) {
+                            Ok(_) => busy(&weak2, "", String::new()),
+                            Err(e) => fail(&weak2, e),
+                        },
+                    },
+                    Err(e) => fail(&weak2, e),
+                }
+            });
+            refresh(&worker, &weak, true);
+        });
+    }
+    // X on the Hotspot tab: where the devices' internet comes from (the Wi-Fi radio is the AP).
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        window.on_net_hotspot_uplink(move || {
+            let weak2 = weak.clone();
+            worker.run(move |b| {
+                let uplinks = b.uplinks().unwrap_or_default();
+                let _ = weak2.upgrade_in_event_loop(move |w| {
+                    let say = |k: &str, a: String| w.invoke_say(k.into(), a.into());
+                    let saved = load_uplink();
+                    let items: Vec<MenuItem> = UplinkChoice::ALL
+                        .iter()
+                        .map(|&c| {
+                            let found: Vec<String> = uplinks.iter().filter(|u| c != UplinkChoice::Auto && c.matches(u)).map(|u| format!("{} {}", u.iface, say(&u.state, String::new()))).collect();
+                            let mut label = say(uplink_label(c), String::new()).to_string();
+                            if c != UplinkChoice::Auto {
+                                label = format!("{label} · {}", if found.is_empty() { say("not plugged in", String::new()).to_string() } else { found.join(", ") });
+                            }
+                            if c == saved {
+                                label = format!("{label}  ✓");
+                            }
+                            MenuItem { id: c.id().into(), label: label.into(), danger: false }
+                        })
+                        .collect();
+                    w.set_choice_heading(say("hotspot-uplink-heading", String::new()));
+                    w.set_choice_detail(say("hotspot-uplink-detail", String::new()));
+                    w.set_choice_items(ModelRc::new(VecModel::from(items)));
+                    w.set_choice_current(UplinkChoice::ALL.iter().position(|&c| c == saved).unwrap_or(0) as i32);
+                    crate::choice_owner("hotspot-uplink");
+                    w.invoke_open_overlay("choice".into());
+                });
+            });
+        });
+    }
+    {
+        let (worker, weak) = (worker.clone(), weak.clone());
+        crate::on_choice("hotspot-uplink", move |choice| {
+            let Some(c) = UplinkChoice::from_id(choice) else { return };
+            let weak2 = weak.clone();
+            eprintln!("flatline-home: hotspot internet from {}", c.id());
+            worker.run(move |b| {
+                busy(&weak2, "hotspot-uplink-busy", String::new());
+                // saved only once it worked, so the hotspot does not keep asking for a missing cable
+                match b.set_uplink(c) {
+                    Ok(_) => {
+                        save_uplink(c);
+                        busy(&weak2, "", String::new());
+                    }
                     Err(e) => fail(&weak2, e),
                 }
             });

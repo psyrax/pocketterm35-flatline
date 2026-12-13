@@ -264,6 +264,8 @@ export component HomeWindow inherits Window {
     in property <[DetailLine]> device-lines;
     in property <[DetailLine]> hotspot-lines;
     in property <bool> hotspot-on;
+    in property <image> hotspot-qr;
+    in property <bool> hotspot-qr-shown;
     in property <string> details-heading;
     in property <[DetailLine]> details-lines;
     in property <string> password-error;
@@ -274,6 +276,7 @@ export component HomeWindow inherits Window {
     callback net-tab-changed(int);
     callback net-hotspot-toggle();
     callback net-hotspot-new-password();
+    callback net-hotspot-uplink();
     callback net-toggle-wifi();
     callback net-scan();
     callback net-connect(WifiRow);
@@ -763,6 +766,14 @@ export component HomeWindow inherits Window {
         if (key == "Turn on") { return @tr("Turn on"); }
         if (key == "hotspot-starting") { return @tr("Starting the hotspot..."); }
         if (key == "hotspot-stopping") { return @tr("Stopping the hotspot..."); }
+        if (key == "Internet from") { return @tr("Internet from"); }
+        if (key == "Automatic") { return @tr("Automatic"); }
+        if (key == "Built-in LAN") { return @tr("Built-in LAN"); }
+        if (key == "not plugged in") { return @tr("not plugged in"); }
+        if (key == "unmanaged") { return @tr("unmanaged"); }
+        if (key == "hotspot-uplink-heading") { return @tr("Internet for the hotspot from"); }
+        if (key == "hotspot-uplink-detail") { return @tr("Wi-Fi is the access point, so internet comes from the LAN port or USB (adapter or phone)."); }
+        if (key == "hotspot-uplink-busy") { return @tr("Switching the hotspot's internet..."); }
         if (key == "hotspot-new-pw") { return @tr("New hotspot password..."); }
         if (key == "log-latest") { return @tr("latest {}", arg); }
         if (key == "log-refreshed") { return @tr("Log refreshed"); }
@@ -1032,6 +1043,11 @@ export component HomeWindow inherits Window {
         device-lines: root.device-lines;
         hotspot-lines: root.hotspot-lines;
         hotspot-on: root.hotspot-on;
+        hotspot-qr: root.hotspot-qr;
+        hotspot-qr-shown: root.hotspot-qr-shown;
+        hotspot-uplink => {
+            root.net-hotspot-uplink();
+        }
         tab-changed(t) => {
             root.net-tab-changed(t);
         }
@@ -1448,6 +1464,22 @@ export component HomeWindow inherits Window {
     Scanlines {
         width: root.width;
         height: root.height;
+    }
+
+    // The hotspot's join code goes over the scanlines: phone cameras need clean modules.
+    // Same place as the white box network.slint keeps for it (screen y 28 + 52).
+    if root.screen == "network" && network.tab == 3 && root.hotspot-qr-shown && root.overlay == "": Rectangle {
+        x: root.width - 24px - 188px;
+        y: 28px + 52px;
+        width: 188px;
+        height: 188px;
+        background: white;
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.hotspot-qr;
+            image-rendering: pixelated;
+        }
     }
 
     if root.volume-level >= 0: Rectangle {

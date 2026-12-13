@@ -55,6 +55,7 @@ Version: ${VERSION}
 Architecture: arm64
 Maintainer: flatline <noreply@localhost>
 Depends: ${SHLIBS}, libegl1, libgles2, libgl1-mesa-dri, fonts-dejavu-core
+Recommends: usbmuxd
 Section: misc
 Priority: optional
 Description: Graphical home screen for the PocketTerm35 handheld

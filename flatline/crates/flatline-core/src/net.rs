@@ -210,6 +210,83 @@ pub fn count_leases(text: &str, now_secs: u64) -> usize {
         .count()
 }
 
+/// The text phone cameras read to join a Wi-Fi network: `WIFI:T:WPA;S:<ssid>;P:<password>;;`.
+pub fn wifi_qr_text(ssid: &str, password: &str) -> String {
+    let esc = |s: &str| s.chars().fold(String::new(), |mut out, c| {
+        if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(c);
+        out
+    });
+    format!("WIFI:T:WPA;S:{};P:{};;", esc(ssid), esc(password))
+}
+
+/// `text` as a QR code: the side in modules and the modules row by row (true = dark), without the
+/// quiet zone. Error correction M. None only if the text does not fit in a QR code.
+pub fn qr_modules(text: &str) -> Option<(usize, Vec<bool>)> {
+    let qr = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
+    let n = qr.size() as usize;
+    Some((n, (0..n * n).map(|i| qr.get_module((i % n) as i32, (i / n) as i32)).collect()))
+}
+
+/// Where the hotspot's devices get internet from (Network › Hotspot › X). The Wi-Fi radio is the
+/// access point, so it is always a wired interface: the built-in port or one on USB.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UplinkChoice {
+    /// Whatever holds the default route.
+    #[default]
+    Auto,
+    Lan,
+    Usb,
+}
+
+impl UplinkChoice {
+    pub const ALL: [UplinkChoice; 3] = [UplinkChoice::Auto, UplinkChoice::Lan, UplinkChoice::Usb];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            UplinkChoice::Auto => "auto",
+            UplinkChoice::Lan => "lan",
+            UplinkChoice::Usb => "usb",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id.trim())
+    }
+
+    pub fn matches(self, u: &Uplink) -> bool {
+        match self {
+            UplinkChoice::Auto => true,
+            UplinkChoice::Lan => !u.usb,
+            UplinkChoice::Usb => u.usb,
+        }
+    }
+}
+
+/// A wired interface that can carry the hotspot's traffic out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Uplink {
+    pub iface: String,
+    /// On a USB bus: an Ethernet adapter, or a phone sharing its connection (USB tethering).
+    pub usb: bool,
+    /// device_state_label
+    pub state: String,
+    pub ip4: Option<String>,
+    /// Holds the default route now: the hotspot's traffic leaves through it.
+    pub default_route: bool,
+}
+
+/// The route metric given to the chosen uplink, at run time only (NetworkManager's wired default is 100).
+pub const UPLINK_METRIC: i64 = 50;
+
+/// A device's sysfs path (NetworkManager's Udi) is on a USB bus. The Pi 5's own port hangs off the
+/// RP1 (".../1f00100000.ethernet/net/eth0"); USB ones pass through ".../usb1/1-1/...".
+pub fn udi_is_usb(udi: &str) -> bool {
+    udi.split('/').any(|part| part.len() > 3 && part.starts_with("usb") && part[3..].bytes().all(|b| b.is_ascii_digit()))
+}
+
 fn random_bytes(n: usize) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let mut buf = vec![0u8; n];
@@ -611,6 +688,96 @@ mod linux {
             })
         }
 
+        /// Wired devices (built-in port and USB), with their object paths.
+        fn wired(&self) -> Result<Vec<(OwnedObjectPath, Uplink)>, String> {
+            let devices: Vec<OwnedObjectPath> = self.proxy(NM_PATH, NM)?.call("GetDevices", &()).map_err(err)?;
+            let mut out = Vec::new();
+            for dev in devices {
+                let d = self.proxy(dev.as_str(), DEVICE)?;
+                if d.get_property::<u32>("DeviceType").map_err(err)? != TYPE_ETHERNET {
+                    continue;
+                }
+                let state: u32 = d.get_property("State").map_err(err)?;
+                let active: OwnedObjectPath = d.get_property("ActiveConnection").map_err(err)?;
+                let default_route = active.as_str() != "/" && self.proxy(active.as_str(), ACTIVE)?.get_property::<bool>("Default").unwrap_or(false);
+                let u = Uplink {
+                    iface: d.get_property("Interface").map_err(err)?,
+                    usb: udi_is_usb(&d.get_property::<String>("Udi").unwrap_or_default()),
+                    state: device_state_label(state).to_owned(),
+                    ip4: self.ip4(dev.as_str())?.0.into_iter().next(),
+                    default_route,
+                };
+                out.push((dev, u));
+            }
+            out.sort_by(|a, b| (a.1.usb, &a.1.iface).cmp(&(b.1.usb, &b.1.iface)));
+            Ok(out)
+        }
+
+        pub fn uplinks(&self) -> Result<Vec<Uplink>, String> {
+            Ok(self.wired()?.into_iter().map(|(_, u)| u).collect())
+        }
+
+        /// The connected device's ipv4.route-metric, changed in place with Reapply: nothing saved
+        /// changes, and it goes back to the profile's value when the device reconnects.
+        /// `only_from`: change it only if it is that now (to undo our own change and nothing else).
+        fn set_metric(&self, dev: &str, metric: i64, only_from: Option<i64>) -> Result<(), String> {
+            let d = self.proxy(dev, DEVICE)?;
+            let (mut applied, version): (Settings, u64) = d.call("GetAppliedConnection", &(0u32,)).map_err(err)?;
+            let now: i64 = applied.get("ipv4").and_then(|m| m.get("route-metric")).and_then(|v| v.try_clone().ok()?.try_into().ok()).unwrap_or(-1);
+            if now == metric || only_from.is_some_and(|f| f != now) {
+                return Ok(());
+            }
+            let value = OwnedValue::try_from(Value::from(metric)).map_err(err)?;
+            applied.entry("ipv4".to_owned()).or_default().insert("route-metric".to_owned(), value);
+            d.call::<_, _, ()>("Reapply", &(applied, version, 0u32)).map_err(err)
+        }
+
+        /// Send the hotspot's traffic out through `choice`: bring that device up if it is down and
+        /// give it the lowest metric; Auto takes our metric off again. Returns the interface used.
+        pub fn set_uplink(&self, choice: UplinkChoice) -> Result<Option<String>, String> {
+            let wired = self.wired()?;
+            let pick = match choice {
+                UplinkChoice::Auto => None,
+                _ => {
+                    let mut fits: Vec<_> = wired.iter().filter(|(_, u)| choice.matches(u)).collect();
+                    // a connected one first, then one with a cable in
+                    fits.sort_by_key(|(_, u)| match u.state.as_str() {
+                        "connected" => 0,
+                        "no cable" | "unmanaged" => 2,
+                        _ => 1,
+                    });
+                    match fits.first() {
+                        Some(f) if f.1.state != "no cable" && f.1.state != "unmanaged" => Some(*f),
+                        Some(f) => return Err(format!("{} has no cable plugged in", f.1.iface)),
+                        None if choice == UplinkChoice::Usb => {
+                            return Err("no USB network device: plug in a USB Ethernet adapter, or a phone with USB tethering on".into())
+                        }
+                        None => return Err("this device has no built-in Ethernet port".into()),
+                    }
+                }
+            };
+            for (path, u) in &wired {
+                if pick.is_none_or(|p| p.0 != *path) && u.state == "connected" {
+                    self.set_metric(path.as_str(), -1, Some(UPLINK_METRIC))?;
+                }
+            }
+            let Some((path, u)) = pick else { return Ok(None) };
+            if u.state != "connected" {
+                let root = OwnedObjectPath::try_from("/").unwrap();
+                self.proxy(NM_PATH, NM)?.call::<_, _, OwnedObjectPath>("ActivateConnection", &(&root, path, &root)).map_err(err)?;
+                let d = self.proxy(path.as_str(), DEVICE)?;
+                let deadline = Instant::now() + Duration::from_secs(30);
+                while d.get_property::<u32>("State").map_err(err)? != 100 {
+                    if Instant::now() > deadline {
+                        return Err(format!("{} did not connect in 30 s (no DHCP on that cable?)", u.iface));
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
+            self.set_metric(path.as_str(), UPLINK_METRIC, None)?;
+            Ok(Some(u.iface.clone()))
+        }
+
         /// A new password: the connection is made again (only while it is off).
         pub fn new_hotspot_password(&self) -> Result<(), String> {
             if let Some(conn) = self.hotspot_conn()? {
@@ -676,6 +843,38 @@ mod tests {
         let limit = 256 - 256 % PASSWORD_ALPHABET.len();
         assert_eq!(hotspot_password(&[limit as u8, 255, 0]), "a");
         assert!(limit > n as usize);
+    }
+
+    #[test]
+    fn wifi_qr() {
+        assert_eq!(wifi_qr_text("PocketTerm-0A1B", "abcDEF234xyz"), "WIFI:T:WPA;S:PocketTerm-0A1B;P:abcDEF234xyz;;");
+        assert_eq!(wifi_qr_text(r#"a;b,c:d"e\f"#, "p;w"), r#"WIFI:T:WPA;S:a\;b\,c\:d\"e\\f;P:p\;w;;"#);
+        let (n, m) = qr_modules(&wifi_qr_text("PocketTerm-ABCD", "abcdefghijkm")).unwrap();
+        assert_eq!(m.len(), n * n);
+        assert!((21..=41).contains(&n), "{n}");
+        // the three finder patterns: a dark 7x7 ring with a light ring inside it
+        let at = |x: usize, y: usize| m[y * n + x];
+        for (ox, oy) in [(0, 0), (n - 7, 0), (0, n - 7)] {
+            assert!((0..7).all(|i| at(ox + i, oy) && at(ox + i, oy + 6) && at(ox, oy + i) && at(ox + 6, oy + i)));
+            assert!((1..6).all(|i| !at(ox + i, oy + 1) && !at(ox + 1, oy + i)));
+            assert!(at(ox + 3, oy + 3));
+        }
+    }
+
+    #[test]
+    fn uplinks() {
+        assert!(!udi_is_usb("/sys/devices/platform/axi/1000120000.pcie/1f00100000.ethernet/net/eth0"));
+        assert!(udi_is_usb("/sys/devices/platform/axi/1000120000.pcie/1f00200000.usb/xhci-hcd.0/usb1/1-1/1-1:1.0/net/enx00e04c680001"));
+        assert!(!udi_is_usb(""));
+        let lan = Uplink { iface: "eth0".into(), ..Uplink::default() };
+        let usb = Uplink { iface: "usb0".into(), usb: true, ..Uplink::default() };
+        assert!(UplinkChoice::Lan.matches(&lan) && !UplinkChoice::Lan.matches(&usb));
+        assert!(UplinkChoice::Usb.matches(&usb) && !UplinkChoice::Usb.matches(&lan));
+        assert!(UplinkChoice::Auto.matches(&lan) && UplinkChoice::Auto.matches(&usb));
+        for c in UplinkChoice::ALL {
+            assert_eq!(UplinkChoice::from_id(&format!("{}\n", c.id())), Some(c));
+        }
+        assert_eq!(UplinkChoice::from_id("wifi"), None);
     }
 
     #[test]

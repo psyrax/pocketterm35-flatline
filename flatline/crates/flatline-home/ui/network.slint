@@ -57,6 +57,9 @@ export component NetworkScreen inherits Rectangle {
     in property <[DetailLine]> device-lines;
     in property <[DetailLine]> hotspot-lines;
     in property <bool> hotspot-on;
+    // the join code (black on white), shown whenever the password is known
+    in property <image> hotspot-qr;
+    in property <bool> hotspot-qr-shown;
     // Wi-Fi rows: 0 toggle, 1 scan, 2.. networks, then "Other network"
     in-out property <int> current: 0;
     property <int> offset: 0;
@@ -74,6 +77,8 @@ export component NetworkScreen inherits Rectangle {
     // A on the Hotspot tab (Rust asks first before turning it on); Y there: a new password
     callback hotspot-toggle();
     callback hotspot-new-password();
+    // X on the Hotspot tab: where the devices' internet comes from
+    callback hotspot-uplink();
 
     public function grab() {
         scope.focus();
@@ -143,6 +148,10 @@ export component NetworkScreen inherits Rectangle {
             }
             if ((event.text == "x" || event.text == "X") && root.on-network()) {
                 root.details(root.networks[root.current - 2]);
+                return accept;
+            }
+            if ((event.text == "x" || event.text == "X") && root.tab == 3) {
+                root.hotspot-uplink();
                 return accept;
             }
             if ((event.text == "y" || event.text == "Y") && root.tab == 3 && !root.hotspot-on) {
@@ -363,7 +372,7 @@ export component NetworkScreen inherits Rectangle {
     if root.tab != 0: VerticalLayout {
         x: 24px;
         y: 52px;
-        width: parent.width - 48px;
+        width: parent.width - 48px - (root.tab == 3 && root.hotspot-qr-shown ? 204px : 0px);
         height: 360px;
         alignment: start;
         spacing: 10px;
@@ -381,8 +390,28 @@ export component NetworkScreen inherits Rectangle {
                 font-family: Theme.data-font;
                 font-size: 16px;
                 color: Theme.ink;
-                overflow: elide;
+                wrap: word-wrap;
             }
+        }
+    }
+
+    if root.tab == 3 && root.hotspot-qr-shown: VerticalLayout {
+        x: parent.width - 24px - 188px;
+        y: 52px;
+        width: 188px;
+        spacing: 6px;
+        alignment: start;
+        // home.slint draws the code itself over the scanlines; this keeps its place
+        Rectangle {
+            height: 188px;
+            background: white;
+        }
+
+        Text {
+            text: @tr("Scan to join");
+            horizontal-alignment: center;
+            font-size: 13px;
+            color: Theme.ink-dim;
         }
     }
 
@@ -412,6 +441,10 @@ export component NetworkScreen inherits Rectangle {
             if root.tab == 3 && !root.hotspot-on: Hint {
                 key: "Y";
                 action: @tr("new password");
+            }
+            if root.tab == 3: Hint {
+                key: "X";
+                action: @tr("internet from");
             }
 
             if root.tab == 0: Hint {
