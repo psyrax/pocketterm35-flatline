@@ -60,6 +60,19 @@ pub const EEPROM_KEYS: [(&str, &str, &str); 2] = [("psu-5a", "PSU_MAX_CURRENT", 
 /// Where the new config is written for `rpi-eeprom-config --apply` (the helper's RuntimeDirectory).
 pub const EEPROM_CONF: &str = "/run/flatline/eeprom.conf";
 pub const EEPROM_SECS: u64 = 120;
+/// The update `rpi-eeprom-config --apply` stages; the bootloader flashes it at the next boot.
+pub const EEPROM_PENDING: &str = "/boot/firmware/pieeprom.upd";
+/// Marks `eeprom-get` output read from a staged update rather than the running EEPROM.
+pub const EEPROM_PENDING_NOTE: &str = "# pending: restart to apply";
+
+/// (running config, staged config if an update is pending). Edits go on top of the staged one:
+/// comparing against the running EEPROM made "off" after an unapplied "on" a no-op (2026-12-13).
+fn eeprom_configs(runner: &mut dyn Runner) -> Result<(String, Option<String>), String> {
+    let live = runner.run("/usr/bin/rpi-eeprom-config", &[], None)?;
+    let (code, _, _) = runner.run_status("/usr/bin/test", &["-f", EEPROM_PENDING])?;
+    let pending = if code == 0 { Some(runner.run("/usr/bin/rpi-eeprom-config", &[EEPROM_PENDING], None)?) } else { None };
+    Ok((live, pending))
+}
 
 /// (psu-5a, no-netinstall) as set in an EEPROM config.
 pub fn eeprom_flags(conf: &str) -> (bool, bool) {
@@ -658,22 +671,32 @@ pub fn execute(op: &Op, user: &str, runner: &mut dyn Runner) -> Result<String, S
                 None,
             )
         }
-        Op::EepromGet => runner.run("/usr/bin/rpi-eeprom-config", &[], None),
+        Op::EepromGet => Ok(match eeprom_configs(runner)? {
+            (_, Some(staged)) => format!("{}\n{EEPROM_PENDING_NOTE}\n", staged.trim_end()),
+            (live, None) => live,
+        }),
         Op::EepromSet { key, on } => {
-            let current = runner.run("/usr/bin/rpi-eeprom-config", &[], None)?;
+            let (live, pending) = eeprom_configs(runner)?;
+            let current = pending.clone().unwrap_or_else(|| live.clone());
             let new = eeprom_edit(&current, key, *on)?;
             if new.trim() == current.trim() {
                 return Ok("unchanged".into());
             }
-            runner.write_private(EEPROM_CONF, &new)?;
             // Outside the helper's sandbox, like apt: rpi-eeprom-update stages the image and its
             // config in /boot/firmware; the bootloader flashes it at the next boot.
             let secs = EEPROM_SECS.to_string();
-            let (code, out, err) = runner.run_status(
-                "/usr/bin/timeout",
-                &[&secs, "/usr/bin/systemd-run", "--unit=flatline-eeprom", "--wait", "--pipe", "--quiet", "--collect", "/usr/bin/rpi-eeprom-config", "--apply", EEPROM_CONF],
-            )?;
+            let unit = ["/usr/bin/systemd-run", "--unit=flatline-eeprom", "--wait", "--pipe", "--quiet", "--collect"];
+            // Back to what is running: drop the staged update instead of staging the same config
+            // again (--apply also stages the newest bootloader image).
+            let back = pending.is_some() && new.trim() == live.trim();
+            let (code, out, err) = if back {
+                runner.run_status("/usr/bin/timeout", &[&[secs.as_str()][..], &unit, &["/usr/bin/rpi-eeprom-update", "-r"]].concat())?
+            } else {
+                runner.write_private(EEPROM_CONF, &new)?;
+                runner.run_status("/usr/bin/timeout", &[&[secs.as_str()][..], &unit, &["/usr/bin/rpi-eeprom-config", "--apply", EEPROM_CONF]].concat())?
+            };
             match code {
+                0 if back => Ok("EEPROM change cancelled: nothing pending".into()),
                 0 => Ok(format!("{}\nEEPROM change staged: restart to apply", tail(&out, 4))),
                 124 => Err(format!("rpi-eeprom-config did not finish in {EEPROM_SECS} s")),
                 _ => Err(format!("rpi-eeprom-config failed ({code}): {}", tail(&err, 3))),
@@ -845,6 +868,9 @@ mod tests {
     impl Runner for Record {
         fn run(&mut self, program: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<String, String> {
             self.0.push(format!("{program} {}{}", args.join(" "), if stdin.is_some() { " <stdin>" } else { "" }));
+            if program == "/usr/bin/rpi-eeprom-config" && args == [EEPROM_PENDING] {
+                return Ok("[all]\nPSU_MAX_CURRENT=5000\nBOOT_UART=1\nPOWER_OFF_ON_HALT=0\nBOOT_ORDER=0xf461\nNET_INSTALL_AT_POWER_ON=1\n".into());
+            }
             if program == "/usr/bin/rpi-eeprom-config" {
                 return Ok("[all]\nBOOT_UART=1\nPOWER_OFF_ON_HALT=0\nBOOT_ORDER=0xf461\nNET_INSTALL_AT_POWER_ON=1\n".into());
             }
@@ -888,6 +914,12 @@ mod tests {
             }
             if program == "/usr/bin/systemctl" || cmd.contains("/usr/bin/systemctl") {
                 return Ok((0, String::new(), String::new()));
+            }
+            if program == "/usr/bin/test" {
+                return Ok((if self.1 == "pending" { 0 } else { 1 }, String::new(), String::new()));
+            }
+            if cmd.contains("rpi-eeprom-update -r") {
+                return Ok((0, "Removing temporary files from previous EEPROM update".into(), String::new()));
             }
             if cmd.contains("rpi-eeprom-config --apply") {
                 return Ok((0, "Updating bootloader EEPROM\n image: /lib/firmware/raspberrypi/bootloader-2712/default/pieeprom.bin\nEEPROM update pending. Please reboot to apply the update.".into(), String::new()));
@@ -1017,6 +1049,22 @@ mod tests {
         let mut r = Record::default();
         assert_eq!(execute(&op, "pi", &mut r).unwrap(), "unchanged");
         assert!(!r.0.iter().any(|c| c.starts_with("WRITE") || c.contains("--apply")));
+        // 5 A staged, not yet applied: get reports the staged config and says so
+        let mut r = Record(Vec::new(), "pending");
+        let got = execute(&Op::EepromGet, "pi", &mut r).unwrap();
+        assert_eq!(eeprom_flags(&got), (true, false));
+        assert!(got.contains(EEPROM_PENDING_NOTE));
+        // turning it off again cancels the staged update instead of saying "unchanged"
+        let op = parse(r#"{"op":"eeprom-set","args":{"key":"psu-5a","on":false}}"#, &roots).unwrap();
+        let mut r = Record(Vec::new(), "pending");
+        assert_eq!(execute(&op, "pi", &mut r).unwrap(), "EEPROM change cancelled: nothing pending");
+        assert!(r.0.iter().any(|c| c.contains("--collect /usr/bin/rpi-eeprom-update -r")), "{:?}", r.0);
+        assert!(!r.0.iter().any(|c| c.starts_with("WRITE") || c.contains("--apply")));
+        // a second fix on top of the staged one keeps the first
+        let op = parse(r#"{"op":"eeprom-set","args":{"key":"no-netinstall","on":true}}"#, &roots).unwrap();
+        let mut r = Record(Vec::new(), "pending");
+        execute(&op, "pi", &mut r).unwrap();
+        assert!(r.0.iter().any(|c| c.starts_with("WRITE") && c.contains("PSU_MAX_CURRENT=5000") && c.contains("NET_INSTALL_AT_POWER_ON=0")), "{:?}", r.0);
     }
 
     #[test]
